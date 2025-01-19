@@ -27,6 +27,14 @@ let
   };
   evalMinimalConfig = module: nixosLib.evalModules { modules = [ module ]; };
 
+  # TODO: Base this on `devShell` attribute provided by the package, instead
+  #       of prying the internals.
+  #       Context: https://github.com/NixOS/nix/issues/7501
+  getGuts = drvPkg: drvPkg // {
+    inherit (drvPkg.internals) drvAttrs;
+    outputs = drvPkg.internals.setup.outputs or [ "out" ];
+  };
+
   nginxArguments =
     let
       nginxPort = "80";
@@ -699,7 +707,7 @@ rec {
     fakeRootCommands = ''
       mkdir -p ./home/alice
       chown 1000 ./home/alice
-      ln -s ${
+      ln -s ${getGuts (
         pkgs.hello.overrideAttrs (
           finalAttrs: prevAttrs: {
             # A unique `hello` to make sure that it isn't included via another mechanism by accident.
@@ -713,7 +721,7 @@ rec {
             };
           }
         )
-      } ./hello
+      )} ./hello
     '';
   };
 
@@ -895,7 +903,7 @@ rec {
   nix-shell-basic = streamNixShellImage {
     name = "nix-shell-basic";
     tag = "latest";
-    drv = pkgs.hello;
+    drv = getGuts pkgs.hello;
   };
 
   nix-shell-hook = streamNixShellImage {
@@ -998,7 +1006,7 @@ rec {
   nix-shell-build-derivation = streamNixShellImage {
     name = "nix-shell-build-derivation";
     tag = "latest";
-    drv = pkgs.hello;
+    drv = getGuts pkgs.hello;
     run = ''
       buildDerivation
       $out/bin/hello
