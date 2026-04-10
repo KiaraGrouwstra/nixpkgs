@@ -15,7 +15,7 @@
     (this: old: {
       name = "my-package";
       version = "0.1";
-      setup = old.setup or { } // {
+      stdenvArgs = old.stdenvArgs or { } // {
         # no need to set src — the fileset layer fills it in
       };
     })
@@ -23,7 +23,7 @@
   ```
 
   Unlike `layers.derivation`, this layer does not require you to clear out any
-  derivation attributes first: it simply populates `this.setup.src` from the
+  derivation attributes first: it simply populates `this.stdenvArgs.src` from the
   fileset. It also validates at evaluation time that every path referenced by
   the fileset actually exists under `root`, surfacing typos early.
 */
@@ -37,7 +37,7 @@
 
 this: old:
 {
-  setup = old.setup or { } // {
+  stdenvArgs = old.stdenvArgs or { } // {
     src = lib.fileset.toSource {
       inherit root fileset;
     };

@@ -32,7 +32,7 @@ let
   #       Context: https://github.com/NixOS/nix/issues/7501
   getGuts = drvPkg: drvPkg // {
     inherit (drvPkg.internals) drvAttrs;
-    outputs = drvPkg.internals.setup.outputs or [ "out" ];
+    outputs = drvPkg.internals.stdenvArgs.outputs or [ "out" ];
   };
 
   nginxArguments =
