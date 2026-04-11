@@ -175,6 +175,8 @@ with pkgs;
     mkDerivationAsPackage
     ;
 
+  buildHelperAsPackage = callPackage ../build-support/package/build-helper-as-package.nix { };
+
   ### Nixpkgs maintainer tools
 
   nix-generate-from-cpan = callPackage ../../maintainers/scripts/nix-generate-from-cpan.nix { };
