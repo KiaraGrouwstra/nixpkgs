@@ -172,6 +172,7 @@ with pkgs;
   inherit (import ../build-support/package/make-package.nix { inherit callPackage config lib stdenv; })
     layers
     mkPackage
+    mkPackageWithDefaults
     mkDerivationAsPackage
     ;
 

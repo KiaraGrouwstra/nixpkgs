@@ -307,12 +307,78 @@ let
     );
   mkPackage = mkPackageWith { };
 
+  /**
+    Sugar for separating a package function from its default dependency
+    choices. Instead of writing
+
+        { mkPackage }:
+        mkPackage ({ stdenv, postgresql_14, ... }: [
+          (this: old: { stdenvArgs.buildInputs = [ postgresql_14 ]; … })
+        ])
+
+    and baking in the version choice inline — where it isn't stable across
+    package sets and can't be overridden without renaming — write
+
+        { mkPackageWithDefaults }:
+        mkPackageWithDefaults {
+          defaults = { postgresql_14, ... }: { postgresql = postgresql_14; };
+          function = { stdenv, postgresql, ... }: [
+            (this: old: { stdenvArgs.buildInputs = [ postgresql ]; … })
+          ];
+        }
+
+    The package function now references the stable identifier
+    `postgresql`, and the default choice of which concrete package
+    backs it is cleanly separated into `defaults`. Both `.override`
+    and `.overrideAttrs` work as expected: overriding `postgresql`
+    flows through `this.deps` on top of the seeded default.
+
+    Implementation: a small seed layer runs before the user's layers
+    and merges the resolved defaults into `this.deps`. The user's
+    function arg lookup for `postgresql` then finds the seeded value
+    via the normal `externalArgs.${name} or this.deps.${name}`
+    fallback in `layers.withDeps`, with `.override` layers on top.
+  */
+  mkPackageWithDefaults =
+    {
+      function,
+      defaults ? null,
+    }:
+    let
+      fnFargs = lib.functionArgs function;
+      defFargs = if defaults == null then { } else lib.functionArgs defaults;
+      # Union of both sets of function args, all marked as optional
+      # (has default = true) so the spy inside `layers.withDeps` can
+      # resolve them through callPackage even when the ambient package
+      # set doesn't actually contain a `postgresql` / `boost` / etc.
+      allFargs = lib.mapAttrs (_: _: true) (defFargs // fnFargs);
+      wrapper =
+        args:
+        let
+          resolvedDefaults =
+            if defaults == null then
+              { }
+            else
+              defaults (builtins.intersectAttrs defFargs args);
+          userResult = function (builtins.intersectAttrs fnFargs args);
+          userLayers = if lib.isList userResult then userResult else [ userResult ];
+        in
+        [
+          (_this: old: {
+            deps = (old.deps or { }) // resolvedDefaults;
+          })
+        ]
+        ++ userLayers;
+    in
+    mkPackage (lib.setFunctionArgs wrapper allFargs);
+
   mkDerivationAsPackage = import ./mk-derivation.nix { inherit lib mkPackage; };
 in
 {
   inherit
     layers
     mkPackage
+    mkPackageWithDefaults
     mkDerivationAsPackage
     ;
 }
