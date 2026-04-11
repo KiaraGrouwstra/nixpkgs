@@ -1,14 +1,14 @@
 {
   lib,
-  buildNpmPackage,
-  buildHelperAsPackage,
+  buildNpmPackageAsPackage,
   fetchFromGitHub,
 }:
 
-# Canary: route write-good through `mkDerivationAsPackage`, the mkPackage-
-# based shim that reimplements `stdenv.mkDerivation`, to exercise the
-# single-fixpoint derivation layer against a real nixpkgs package.
-(buildHelperAsPackage buildNpmPackage) rec {
+# Canary: `buildNpmPackageAsPackage` routes `buildNpmPackage` through
+# `mkDerivationAsPackage`, the mkPackage-based shim that reimplements
+# `stdenv.mkDerivation`, exercising the single-fixpoint derivation layer
+# against a real nixpkgs package.
+buildNpmPackageAsPackage rec {
   pname = "write-good";
   version = "1.0.8";
 
