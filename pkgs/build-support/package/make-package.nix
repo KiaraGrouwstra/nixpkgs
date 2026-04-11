@@ -198,8 +198,11 @@ let
   layers.stdenvMkDerivation =
     { stdenv, ... }:
     let
-      inherit (import ../lib/cmake.nix { inherit lib stdenv; }) makeCMakeFlags;
-      inherit (import ../lib/meson.nix { inherit lib stdenv; }) makeMesonFlags;
+      inherit (import ../lib/mk-derivation-extras.nix { inherit lib stdenv; })
+        makeCMakeFlags
+        makeMesonFlags
+        envWithMainProgram
+        ;
     in
     this: old:
     let
@@ -218,11 +221,10 @@ let
       rawStdenvArgs = this.stdenvArgs;
       structured = rawStdenvArgs.__structuredAttrs or false;
 
-      envAttrs =
-        (rawStdenvArgs.env or { })
-        // lib.optionalAttrs
-          (this.meta ? mainProgram && this.meta.mainProgram != null)
-          { NIX_MAIN_PROGRAM = this.meta.mainProgram; };
+      envAttrs = envWithMainProgram {
+        env = rawStdenvArgs.env or { };
+        inherit (this) meta;
+      };
 
       processedStdenvArgs =
         (builtins.removeAttrs rawStdenvArgs [ "env" ])

@@ -47,8 +47,11 @@ let
     zipAttrsWith
     ;
 
-  inherit (import ../../build-support/lib/cmake.nix { inherit lib stdenv; }) makeCMakeFlags;
-  inherit (import ../../build-support/lib/meson.nix { inherit lib stdenv; }) makeMesonFlags;
+  inherit (import ../../build-support/lib/mk-derivation-extras.nix { inherit lib stdenv; })
+    makeCMakeFlags
+    makeMesonFlags
+    envWithMainProgram
+    ;
 
   /**
     This function creates a derivation, and returns it in the form of a [package attribute set](https://nix.dev/manual/nix/latest/glossary#package-attribute-set)
@@ -820,10 +823,7 @@ let
       );
 
     let
-      mainProgram = meta.mainProgram or null;
-      env' = env // {
-        ${if mainProgram != null then "NIX_MAIN_PROGRAM" else null} = mainProgram;
-      };
+      env' = envWithMainProgram { inherit env meta; };
 
       derivationArg = makeDerivationArgument (
         removeAttrs attrs [
