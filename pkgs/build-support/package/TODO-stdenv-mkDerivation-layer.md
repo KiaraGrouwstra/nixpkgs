@@ -1,100 +1,63 @@
-# TODO: native `layers.stdenvMkDerivation`
+# TODO: `layers.stdenvMkDerivation` follow-ups
 
-Status: planned, not started.
+Status: initial layer landed, see `make-package.nix`. Shim reduced.
+Remaining work tracked below.
 
-## Motivation
+## What's done
 
-`mkDerivationAsPackage` (in `mk-derivation.nix`) currently reaches into
-`stdenv.mkDerivation`'s internals by hand: it re-implements the
-`env` top-level merge, `__structuredAttrs` nesting, `cmakeFlags` /
-`mesonFlags` computation, and `NIX_MAIN_PROGRAM` injection, and it
-forwards everything else to `stdenv.makeDerivationArgument` through
-`layers.derivation`. Every semantic that lives in `make-derivation.nix`
-has to be either duplicated here or slipped in via the
-`buildHelperAsPackage` `stdenv // { mkDerivation = ... }` trick.
+- `layers.stdenvMkDerivation` exists as a native mkPackage layer,
+  implementing name/version wiring, `makeDerivationArgument`,
+  `drvOutAttrs`, `validity`, commonMeta enrichment, per-output
+  wrapping, plus the three mkDerivation-specific semantics that live
+  *outside* `makeDerivationArgument`: `env` (top-level merge +
+  `__structuredAttrs.env` nesting), `cmakeFlags` / `mesonFlags`,
+  and `NIX_MAIN_PROGRAM` from `meta.mainProgram`.
+- `mkDerivationAsPackage` (in `mk-derivation.nix`) is now a thin
+  argument-shape adapter: it parses the `argsOrFn` shape, wires up
+  `finalAttrs` via `lib.fix`, and forwards everything else through
+  `stdenvArgs`. No more hand-rolled env / cmake / meson duplication.
+- `layers.derivation` is deliberately left as the minimal
+  `makeDerivationArgument`-only layer, so packages like `hello` that
+  are already locked into a specific drvPath in the single-fixpoint
+  series don't see any behavioural change.
 
-This is fragile: changes to `make-derivation.nix` (new built-in
-attribute handling, new defaulted flags, …) are silently skipped by
-the shim unless someone manually mirrors them.
+## What's left
 
-The endgame is to make `layers.stdenvMkDerivation` a first-class
-native mkPackage layer, with `mkDerivationAsPackage` reduced to a thin
-user-facing API over it, and `buildHelperAsPackage` reduced to an
-implementation detail (or removed entirely when language helpers
-compose the layer natively).
+1. **Share code with `stdenv/generic/make-derivation.nix`.**
+   `layers.stdenvMkDerivation` still re-derives its env handling,
+   cmakeFlags, and NIX_MAIN_PROGRAM logic inline. Upstream
+   `make-derivation.nix` does the same work in the same way; the two
+   could share a helper file that both `mkDerivation` and
+   `layers.stdenvMkDerivation` import, rather than maintaining the
+   logic in two places. The extraction needs to be bit-identical and
+   covered by `tests.mk-derivation-as-package` before landing.
 
-## Concrete plan
+## Follow-up steps
 
-1. **Extract attribute-manipulation from `pkgs/stdenv/generic/make-derivation.nix`.**
-   The file today interleaves:
-     - argument defaulting / normalisation
-     - `meta` / `passthru` / `pos` / `env` handling
-     - `makeCMakeFlags` / `makeMesonFlags` helpers
-     - `__structuredAttrs` `checkedEnv` logic
-     - `checkMeta` (`assertValidity`, `commonMeta`)
-     - the `derivation` primop call
-     - `overrideAttrs`, `finalPackage`, `passthru`, per-output wrapping
+1. **Share env / cmakeFlags / mesonFlags / NIX_MAIN_PROGRAM logic with
+   `make-derivation.nix`.**
+   Upstream `pkgs/stdenv/generic/make-derivation.nix` does the same
+   work the new layer does — the two are source-identical duplicates.
+   Extract the shared pieces into a helper file (maybe
+   `pkgs/stdenv/generic/mk-derivation-extras.nix`) that both
+   `mkDerivation` and `layers.stdenvMkDerivation` import, and verify
+   drvPath parity against `tests.mk-derivation-as-package` before
+   landing.
 
-   Of these, everything up to the `derivation` call is pure attrset
-   manipulation — that is what we want to re-expose as composable
-   functions that a layer can call.
-
-2. **Create `pkgs/build-support/package/layers/stdenv-mk-derivation.nix`.**
-   Signature:
-
-   ```nix
-   { lib, stdenv, checkMeta, ... }: this: old:
-     let
-       # Read the user's attrs from this.stdenvArgs rather than being
-       # passed them directly — that's how the layer composes with the
-       # rest of the mkPackage fixpoint and how overrideAttrs continues
-       # to work.
-       attrs = this.stdenvArgs;
-       envAttrs = ...;         # extracted from make-derivation.nix
-       cmakeFlags = ...;
-       mesonFlags = ...;
-     in {
-       validity = ...;
-       drvAttrs = stdenv.makeDerivationArgument (...);
-       drvOutAttrs = builtins.derivationStrict this.drvAttrs;
-       public = old.public // {
-         meta = checkMeta.commonMeta { ... };
-         inherit (this) drvPath outPath;
-         ...per-output wrapping...
-       };
-     };
-   ```
-
-   This layer subsumes today's `layers.derivation` (which just calls
-   `makeDerivationArgument`) and incorporates the semantics currently
-   handled in `mkDerivationAsPackage`.
-
-3. **Reduce `mkDerivationAsPackage` to a thin wrapper.**
-   After step 2 it can become:
-
-   ```nix
-   stdenv: argsOrFn:
-     mkPackage ({ layers, ... }: [
-       (layers.stdenvMkDerivation { inherit stdenv; })
-       (this: old: {
-         stdenvArgs = old.stdenvArgs // (asFun argsOrFn) ...;
-         meta = (asFun argsOrFn).meta or { };
-         public = old.public // { passthru = ...; };
-       })
-     ]);
-   ```
-
-   No more hand-maintained `env` / `cmakeFlags` / `NIX_MAIN_PROGRAM`
-   handling — those live inside the layer, used for both the shim and
-   anyone else who composes `layers.stdenvMkDerivation` directly.
-
-4. **Retire `buildHelperAsPackage`'s `stdenv` override.**
+2. **Retire `buildHelperAsPackage`'s `stdenv` override.**
    Once language helpers can compose `layers.stdenvMkDerivation`
    natively, the `helper.override { stdenv = stdenv // { mkDerivation
    = mkDerivationAsPackage stdenv; }; }` incantation can be replaced
    with proper layer composition. `buildHelperAsPackage` either stays
    as a compat shim for legacy `extendMkDerivation`-based helpers, or
    gets removed once the canary packages migrate.
+
+3. **Port canaries off the `buildHelperAsPackage` escape hatch.**
+   `write-good` currently routes through
+   `buildNpmPackageAsPackage = buildHelperAsPackage buildNpmPackage`,
+   which is a stopgap. A full migration would produce a
+   `layers.buildNpmPackage`-style native layer that composes on top
+   of `layers.stdenvMkDerivation`, and drop the override trick.
 
 ## Risks and unknowns
 
@@ -120,15 +83,14 @@ compose the layer natively).
 
 ## Starting points
 
-- `pkgs/stdenv/generic/make-derivation.nix` — the source being
-  extracted.
-- `pkgs/build-support/package/mk-derivation.nix` — the current
-  hand-rolled shim; its `env`, `__structuredAttrs`, `NIX_MAIN_PROGRAM`,
-  and `cmakeFlags` / `mesonFlags` blocks are the exact surface area
-  that needs to move into the layer.
-- `pkgs/build-support/package/make-package.nix` — `layers.derivation`
-  is the closest existing native layer; the new layer extends its
-  shape with the extra make-derivation semantics.
-- `pkgs/test/mk-derivation-as-package.nix` — existing regression suite
+- `pkgs/stdenv/generic/make-derivation.nix` — the source to share
+  with.
+- `pkgs/build-support/package/make-package.nix` —
+  `layers.stdenvMkDerivation` lives here; its env / cmakeFlags /
+  mesonFlags / NIX_MAIN_PROGRAM block is the piece that needs to
+  become a shared helper.
+- `pkgs/build-support/package/mk-derivation.nix` — the shim is now
+  just the argument-shape adapter, which is what callers see.
+- `pkgs/test/mk-derivation-as-package.nix` — regression suite
   covering plain / finalAttrs / env / structuredAttrs / overrideAttrs
-  forms. Any layer rewrite must keep these all green.
+  forms. Any extraction must keep these green.
