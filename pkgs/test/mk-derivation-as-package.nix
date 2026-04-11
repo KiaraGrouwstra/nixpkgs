@@ -1,0 +1,178 @@
+{
+  lib,
+  pkgs,
+  stdenv,
+  stdenvNoCC,
+  mkDerivationAsPackage,
+}:
+
+let
+  src = ../build-support/package;
+
+  # Build a trivial package with both interfaces and compare drvPath.
+  pairs = {
+    plain =
+      let
+        args = {
+          pname = "compat-plain";
+          version = "1.0";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          passthru.marker = "plain";
+          meta.description = "plain form";
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
+
+    finalAttrs =
+      let
+        args = finalAttrs: {
+          pname = "compat-fa";
+          version = "2.3";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out; echo ${finalAttrs.version} > $out/v";
+          passthru = {
+            fullName = finalAttrs.finalPackage.name;
+            selfVersion = finalAttrs.version;
+          };
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
+
+    nameOnly =
+      let
+        args = {
+          name = "compat-noversion";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
+
+    deps =
+      let
+        args = {
+          pname = "compat-deps";
+          version = "1.0";
+          inherit src;
+          dontUnpack = true;
+          buildInputs = [ pkgs.zlib ];
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          installPhase = "mkdir -p $out";
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
+  };
+
+  # Build one with a nativeBuildInputs dependency to exercise the real build path.
+  buildable = mkDerivationAsPackage stdenvNoCC {
+    pname = "compat-buildable";
+    version = "0.1";
+    inherit src;
+    dontUnpack = true;
+    installPhase = "mkdir -p $out; echo hi > $out/greeting";
+    meta.description = "build sanity";
+  };
+
+  tests = {
+    test-plain-drvPath = {
+      expr = pairs.plain.a.drvPath;
+      expected = pairs.plain.b.drvPath;
+    };
+    test-plain-passthru-direct = {
+      expr = pairs.plain.a.marker;
+      expected = "plain";
+    };
+    test-plain-passthru-attr = {
+      expr = pairs.plain.a.passthru.marker;
+      expected = "plain";
+    };
+    test-plain-meta = {
+      expr = pairs.plain.a.meta.description;
+      expected = "plain form";
+    };
+    test-plain-name = {
+      expr = pairs.plain.a.name;
+      expected = "compat-plain-1.0";
+    };
+
+    test-finalAttrs-drvPath = {
+      expr = pairs.finalAttrs.a.drvPath;
+      expected = pairs.finalAttrs.b.drvPath;
+    };
+    test-finalAttrs-self-version = {
+      expr = pairs.finalAttrs.a.selfVersion;
+      expected = "2.3";
+    };
+    test-finalAttrs-finalPackage-name = {
+      expr = pairs.finalAttrs.a.fullName;
+      expected = "compat-fa-2.3";
+    };
+
+    test-nameOnly-drvPath = {
+      expr = pairs.nameOnly.a.drvPath;
+      expected = pairs.nameOnly.b.drvPath;
+    };
+    test-nameOnly-name = {
+      expr = pairs.nameOnly.a.name;
+      expected = "compat-noversion";
+    };
+
+    test-deps-drvPath = {
+      expr = pairs.deps.a.drvPath;
+      expected = pairs.deps.b.drvPath;
+    };
+
+    test-buildable-name = {
+      expr = buildable.name;
+      expected = "compat-buildable-0.1";
+    };
+  };
+in
+stdenvNoCC.mkDerivation (finalAttrs: {
+  __structuredAttrs = true;
+  name = "test-mk-derivation-as-package";
+  passthru = {
+    inherit tests buildable;
+    failures = lib.runTests (finalAttrs.passthru.tests // { tests = lib.attrNames tests; });
+  };
+  testResults = lib.mapAttrs (_: test: test.expr == test.expected) finalAttrs.passthru.tests;
+  buildCommand = ''
+    touch $out
+    for testName in "''${!testResults[@]}"; do
+      if [[ -n "''${testResults[$testName]}" ]]; then
+        echo "$testName success"
+      else
+        echo "$testName fail"
+      fi
+    done
+  ''
+  + lib.optionalString (lib.any (v: !v) (lib.attrValues finalAttrs.testResults)) ''
+    {
+      echo "ERROR: tests.mk-derivation-as-package: Encountering failed tests."
+      for testName in "''${!testResults[@]}"; do
+        if [[ -z "''${testResults[$testName]}" ]]; then
+          echo "- $testName"
+        fi
+      done
+      echo "To inspect the expected and actual result,"
+      echo '  evaluate `tests.mk-derivation-as-package.passthru.tests.''${testName}`.'
+    } >&2
+    exit 1
+  '';
+})

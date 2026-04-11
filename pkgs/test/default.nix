@@ -187,6 +187,8 @@ in
 
   overriding = callPackage ./overriding.nix { };
 
+  mk-derivation-as-package = callPackage ./mk-derivation-as-package.nix { };
+
   texlive = recurseIntoAttrs (callPackage ./texlive { });
 
   # TODO: Temporarily disabled recursion so we can see the performance comparison in the PR,
