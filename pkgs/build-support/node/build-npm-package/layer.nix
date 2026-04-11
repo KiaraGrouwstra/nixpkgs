@@ -56,7 +56,7 @@ in
     npmPruneFlags = old.stdenvArgs.npmPruneFlags or this.stdenvArgs.npmInstallFlags or [ ];
     npmBuildScript = "build";
     nativeBuildInputs =
-      old.stdenvArgs.nativeBuildInputs
+      old.stdenvArgs.nativeBuildInputs or [ ]
       ++ [
         deps.nodejs
         deps.npmConfigHook
