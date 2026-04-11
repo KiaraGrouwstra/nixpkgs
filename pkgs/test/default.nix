@@ -191,6 +191,8 @@ in
 
   mk-package-package-set-deps = callPackage ./mk-package-package-set-deps.nix { };
 
+  mk-package-override-layers = callPackage ./mk-package-override-layers.nix { };
+
   texlive = recurseIntoAttrs (callPackage ./texlive { });
 
   # TODO: Temporarily disabled recursion so we can see the performance comparison in the PR,

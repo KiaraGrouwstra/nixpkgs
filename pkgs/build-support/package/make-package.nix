@@ -221,7 +221,23 @@ let
       let
         baseLayer' =
           x:
-          baseLayer x
+          let
+            base = baseLayer x;
+            # Rewire externalDeps on the outer encapsulate fixpoint.
+            overrideExternalDeps =
+              f:
+              this.extend (
+                this: old: {
+                  externalDeps = old.externalDeps // f old.externalDeps;
+                }
+              );
+            overrideLayers =
+              f:
+              overrideExternalDeps (old: {
+                layers = old.layers // f old.layers;
+              });
+          in
+          base
           // {
             /**
               Extend the package layers with the given function.
@@ -233,6 +249,15 @@ let
                   userLayer = lib.composeExtensions old.userLayer f;
                 }
               );
+            inherit overrideExternalDeps overrideLayers;
+            # Re-export the `overrideExternalDeps` / `overrideLayers`
+            # sugar on `public`. Defined here rather than in `baseLayer`
+            # because their implementations need closure access to the
+            # outer encapsulate fixpoint (`this.externalDeps`), which is
+            # only reachable from `baseLayer'`.
+            public = base.public // {
+              inherit overrideExternalDeps overrideLayers;
+            };
           };
       in
       # The root of the mkPackage fixpoint is responsible for managing the deps,
