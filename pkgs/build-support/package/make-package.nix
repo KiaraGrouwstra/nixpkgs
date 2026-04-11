@@ -252,10 +252,13 @@ let
       }
     );
   mkPackage = mkPackageWith { };
+
+  mkDerivationAsPackage = import ./mk-derivation.nix { inherit lib mkPackage; };
 in
 {
   inherit
     layers
     mkPackage
+    mkDerivationAsPackage
     ;
 }
