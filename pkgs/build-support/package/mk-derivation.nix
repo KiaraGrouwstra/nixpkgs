@@ -11,7 +11,9 @@
   - Fixed-point form:   `mkDerivationAsPackage stdenv (finalAttrs: { ... })`
   - `pname` / `version` / `name`
   - `passthru`           (merged into `public`, and exposed under `.passthru`)
-  - `meta`
+  - `meta` (with `meta.mainProgram` → `NIX_MAIN_PROGRAM` env injection)
+  - `env = { ... }` in non-structured-attrs mode (merged top-level into
+    the derivation, matching `stdenv.mkDerivation`'s semantics)
   - `finalAttrs.finalPackage`, referencing the fully-realized package attrset
   - All other attributes are forwarded to `stdenvArgs` (i.e. passed to
     `stdenv.makeDerivationArgument`), matching mkDerivation's "everything else
@@ -49,6 +51,7 @@ let
     "name"
     "passthru"
     "meta"
+    "env"
   ];
 in
 mkPackage (
@@ -68,6 +71,17 @@ mkPackage (
         );
         passthru = attrs.passthru or { };
         meta = attrs.meta or { };
+        # Legacy mkDerivation special-cases `env`: in non-structured-attrs
+        # mode the env vars are merged into the derivation as top-level
+        # attributes (see `derivation (derivationArg // checkedEnv)` in
+        # stdenv/generic/make-derivation.nix). Mirror that by extracting
+        # `env` here and merging it into stdenvArgs, with mainProgram's
+        # NIX_MAIN_PROGRAM injection on top.
+        envAttrs =
+          (attrs.env or { })
+          // lib.optionalAttrs (meta ? mainProgram && meta.mainProgram != null) {
+            NIX_MAIN_PROGRAM = meta.mainProgram;
+          };
         forwarded = builtins.removeAttrs attrs reserved;
       in
       {
@@ -84,7 +98,7 @@ mkPackage (
         inherit (attrs) version;
       }
       // {
-        stdenvArgs = old.stdenvArgs or { } // forwarded // {
+        stdenvArgs = old.stdenvArgs or { } // forwarded // envAttrs // {
           cmakeFlags = makeCMakeFlags attrs;
           mesonFlags = makeMesonFlags attrs;
         };

@@ -77,6 +77,30 @@ let
         a = mkDerivationAsPackage stdenv args;
         b = stdenv.mkDerivation args;
       };
+
+    # `env = { ... }` in non-structured-attrs mode: stdenv.mkDerivation
+    # merges the attrset into the derivation top-level, and injects
+    # NIX_MAIN_PROGRAM from meta.mainProgram. buildGoModule relies on
+    # both, so this is also the regression test for the ghostunnel canary.
+    envAndMainProgram =
+      let
+        args = {
+          pname = "compat-env";
+          version = "1.0";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          env = {
+            SOME_VAR = "hello";
+            OTHER_VAR = "world";
+          };
+          meta.mainProgram = "compat-env";
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
   };
 
   # Build one with a nativeBuildInputs dependency to exercise the real build path.
@@ -136,6 +160,11 @@ let
     test-deps-drvPath = {
       expr = pairs.deps.a.drvPath;
       expected = pairs.deps.b.drvPath;
+    };
+
+    test-envAndMainProgram-drvPath = {
+      expr = pairs.envAndMainProgram.a.drvPath;
+      expected = pairs.envAndMainProgram.b.drvPath;
     };
 
     test-buildable-name = {
