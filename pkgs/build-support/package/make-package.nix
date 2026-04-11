@@ -110,6 +110,7 @@ let
           outputSpecified = true;
         }
       );
+
       # checkMeta's view of the package: raw derivation args plus
       # whatever `meta` the package set. Shared by both `validity`
       # and the enriched `public.meta` below.
@@ -160,6 +161,118 @@ let
             this.drvOutAttrs.${outputName};
           outputName = lib.head this.drvAttrs.outputs;
           # legacy attribute for single-drv packages
+          drvPath =
+            assert this.validity.handled;
+            this.drvOutAttrs.drvPath;
+        }
+        // outputs;
+    };
+
+  /**
+    A native `mkPackage` layer that implements the full
+    `stdenv.mkDerivation` surface: it extends `layers.derivation`
+    (name / version wiring, `drvAttrs` via `makeDerivationArgument`,
+    `drvOutAttrs`, `validity`, commonMeta, per-output attrsets) with
+    the three semantics that live *outside* `makeDerivationArgument`
+    in upstream `make-derivation.nix`:
+
+      - `env = { ... }` extraction — top-level merge, plus nested
+        `structuredAttrs.env` under `__structuredAttrs = true`
+      - `cmakeFlags` / `mesonFlags` computation, including cross-
+        compilation flags from `pkgs/build-support/lib/cmake.nix`
+        and `pkgs/build-support/lib/meson.nix`
+      - `NIX_MAIN_PROGRAM` injection from `meta.mainProgram`
+
+    Historically these were hand-rolled inside `mk-derivation.nix`,
+    which meant every package using `mkPackage` directly had to
+    reimplement them (or miss them entirely — cf. the pre-refactor
+    hello package, which set `env = { ... }` at the layer level
+    where nothing read it).
+
+    Use this layer instead of `layers.derivation` when you want full
+    `stdenv.mkDerivation` semantics. `mkDerivationAsPackage` is built
+    on top of it. `layers.derivation` stays as a minimal alternative
+    for packages that want just the bare `makeDerivationArgument`
+    pipeline without the mkDerivation extras.
+  */
+  layers.stdenvMkDerivation =
+    { stdenv, ... }:
+    let
+      inherit (import ../lib/cmake.nix { inherit lib stdenv; }) makeCMakeFlags;
+      inherit (import ../lib/meson.nix { inherit lib stdenv; }) makeMesonFlags;
+    in
+    this: old:
+    let
+      outputs = lib.genAttrs (this.drvAttrs.outputs) (
+        outputName:
+        this.public
+        // {
+          outPath =
+            assert this.validity.handled;
+            this.drvOutAttrs.${outputName};
+          inherit outputName;
+          outputSpecified = true;
+        }
+      );
+
+      rawStdenvArgs = this.stdenvArgs;
+      structured = rawStdenvArgs.__structuredAttrs or false;
+
+      envAttrs =
+        (rawStdenvArgs.env or { })
+        // lib.optionalAttrs
+          (this.meta ? mainProgram && this.meta.mainProgram != null)
+          { NIX_MAIN_PROGRAM = this.meta.mainProgram; };
+
+      processedStdenvArgs =
+        (builtins.removeAttrs rawStdenvArgs [ "env" ])
+        // envAttrs
+        // lib.optionalAttrs structured { env = envAttrs; }
+        // {
+          cmakeFlags = makeCMakeFlags rawStdenvArgs;
+          mesonFlags = makeMesonFlags rawStdenvArgs;
+        };
+
+      checkedAttrs = this.drvAttrs // { inherit (this) meta; };
+    in
+    {
+      validity = checkMeta.assertValidity {
+        inherit (this.public) meta;
+        attrs = checkedAttrs;
+      };
+      drvAttrs = stdenv.makeDerivationArgument (
+        (
+          if this ? version then
+            {
+              pname = this.name;
+              inherit (this) version;
+            }
+          else
+            {
+              inherit (this) name;
+            }
+        )
+        // processedStdenvArgs
+      );
+      drvOutAttrs = builtins.derivationStrict this.drvAttrs;
+      public =
+        old.public
+        // {
+          meta = checkMeta.commonMeta {
+            inherit (this) validity pos;
+            attrs = checkedAttrs;
+            references =
+              this.drvAttrs.nativeBuildInputs or [ ]
+              ++ this.drvAttrs.buildInputs or [ ]
+              ++ this.drvAttrs.propagatedNativeBuildInputs or [ ]
+              ++ this.drvAttrs.propagatedBuildInputs or [ ];
+          };
+        }
+        // rec {
+          outPath =
+            assert this.validity.handled;
+            this.drvOutAttrs.${outputName};
+          outputName = lib.head this.drvAttrs.outputs;
           drvPath =
             assert this.validity.handled;
             this.drvOutAttrs.drvPath;
