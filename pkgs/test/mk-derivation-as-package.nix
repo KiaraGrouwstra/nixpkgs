@@ -101,6 +101,44 @@ let
         a = mkDerivationAsPackage stdenv args;
         b = stdenv.mkDerivation args;
       };
+
+    # `.overrideAttrs` must accept all three legacy shapes:
+    #   - plain attrset
+    #   - `prev: { ... }` (one arg)
+    #   - `final: prev: { ... }` (two args, fixed-point)
+    # Build identical base derivations via both entry points and apply
+    # the same override with each shape, asserting drvPath parity.
+    overrideAttrs =
+      let
+        args = {
+          pname = "compat-oa";
+          version = "1.0";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          buildInputs = [ pkgs.zlib ];
+        };
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+
+        plainOverride = { buildInputs = [ pkgs.zlib pkgs.openssl ]; };
+        oneArg = old: { buildInputs = old.buildInputs ++ [ pkgs.openssl ]; };
+        twoArg = final: prev: { buildInputs = prev.buildInputs ++ [ pkgs.openssl ]; };
+      in
+      {
+        plain = {
+          a = a.overrideAttrs plainOverride;
+          b = b.overrideAttrs plainOverride;
+        };
+        oneArg = {
+          a = a.overrideAttrs oneArg;
+          b = b.overrideAttrs oneArg;
+        };
+        twoArg = {
+          a = a.overrideAttrs twoArg;
+          b = b.overrideAttrs twoArg;
+        };
+      };
   };
 
   # Build one with a nativeBuildInputs dependency to exercise the real build path.
@@ -165,6 +203,19 @@ let
     test-envAndMainProgram-drvPath = {
       expr = pairs.envAndMainProgram.a.drvPath;
       expected = pairs.envAndMainProgram.b.drvPath;
+    };
+
+    test-overrideAttrs-plain-drvPath = {
+      expr = pairs.overrideAttrs.plain.a.drvPath;
+      expected = pairs.overrideAttrs.plain.b.drvPath;
+    };
+    test-overrideAttrs-oneArg-drvPath = {
+      expr = pairs.overrideAttrs.oneArg.a.drvPath;
+      expected = pairs.overrideAttrs.oneArg.b.drvPath;
+    };
+    test-overrideAttrs-twoArg-drvPath = {
+      expr = pairs.overrideAttrs.twoArg.a.drvPath;
+      expected = pairs.overrideAttrs.twoArg.b.drvPath;
     };
 
     test-buildable-name = {

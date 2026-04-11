@@ -15,14 +15,16 @@
   - `env = { ... }` in non-structured-attrs mode (merged top-level into
     the derivation, matching `stdenv.mkDerivation`'s semantics)
   - `finalAttrs.finalPackage`, referencing the fully-realized package attrset
+  - `.overrideAttrs` in all three legacy shapes — plain attrset,
+    `prev: { ... }`, and `final: prev: { ... }` — with drvPath parity
+    against `stdenv.mkDerivation`, inherited from mkPackage's
+    `overrideAttrs` which dispatches through `lib.toExtension`.
   - All other attributes are forwarded to `stdenvArgs` (i.e. passed to
     `stdenv.makeDerivationArgument`), matching mkDerivation's "everything else
     goes to the derivation" behaviour.
 
   What is not (yet) supported:
 
-  - `overrideAttrs` with the legacy two-argument form (it falls through to
-    mkPackage's own overrideAttrs, which takes `finalAttrs: prev: ...`)
   - Per-output reference hygiene beyond what `layers.derivation` already does
   - `__structuredAttrs` special handling beyond what
     `stdenv.makeDerivationArgument` already does
