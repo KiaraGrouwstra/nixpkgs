@@ -31,6 +31,12 @@
 
   This is enough to prove the approach, and enough to build e.g. hello's
   pre-mkPackage form through mkPackage without changing the drvPath.
+
+  The longer-term plan is to replace this hand-rolled shim with a
+  native `layers.stdenvMkDerivation` that shares code with
+  `pkgs/stdenv/generic/make-derivation.nix`, so every semantic listed
+  above lives in exactly one place. See
+  `./TODO-stdenv-mkDerivation-layer.md` for the design note.
 */
 {
   lib,
