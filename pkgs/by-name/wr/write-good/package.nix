@@ -1,6 +1,6 @@
 {
   lib,
-  buildNpmPackageAsPackage,
+  pkgsBuildHost,
   fetchFromGitHub,
 }:
 
@@ -8,7 +8,21 @@
 # `mkDerivationAsPackage`, the mkPackage-based shim that reimplements
 # `stdenv.mkDerivation`, exercising the single-fixpoint derivation layer
 # against a real nixpkgs package.
-buildNpmPackageAsPackage rec {
+#
+# This file also serves as a worked example of the package-set-style
+# dependency shape: instead of taking `buildNpmPackageAsPackage` as a
+# spliced single-package argument, it is fetched out of `pkgsBuildHost`
+# — the package set whose tools run at build time on the build machine.
+# For a build helper that is (a) never referenced at runtime and
+# (b) only ever needed as a build-time tool, this is the correct
+# splicing regardless of cross-compilation direction, and it reads as
+# such. The equivalent single-arg form
+#     { buildNpmPackageAsPackage, ... }:
+# produces bit-identical drvPaths under both native and cross
+# compilation (locked in by `tests.mk-package-package-set-deps`), so
+# the two styles are freely interchangeable — pick whichever reads
+# better for the package at hand.
+pkgsBuildHost.buildNpmPackageAsPackage rec {
   pname = "write-good";
   version = "1.0.8";
 
