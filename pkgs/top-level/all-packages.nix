@@ -176,7 +176,6 @@ with pkgs;
     mkDerivationAsPackage
     ;
 
-  buildHelperAsPackage = callPackage ../build-support/package/build-helper-as-package.nix { };
 
   ### Nixpkgs maintainer tools
 
@@ -2829,14 +2828,6 @@ with pkgs;
   nodejs-slim_latest = nodejs-slim_25;
 
   buildNpmPackage = callPackage ../build-support/node/build-npm-package { };
-
-  # Pre-applied `buildHelperAsPackage buildNpmPackage`, for canary
-  # packages that want to exercise the mkPackage-based derivation layer
-  # without repeating the override boilerplate. Mirrors the naming of
-  # `mkDerivationAsPackage`. Its `stdenv` is still overridable via the
-  # usual `.override` chain; doing so replaces the routing with the
-  # user's explicit stdenv, which is the right default.
-  buildNpmPackageAsPackage = buildHelperAsPackage buildNpmPackage;
 
   npmHooks = recurseIntoAttrs (callPackage ../build-support/node/build-npm-package/hooks { });
 

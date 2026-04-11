@@ -1,7 +1,8 @@
 # TODO: `layers.stdenvMkDerivation` follow-ups
 
-Status: initial layer landed, see `make-package.nix`. Shim reduced.
-Remaining work tracked below.
+Status: layer landed, shim reduced, shared helper introduced,
+canaries migrated off the override hatch. Remaining work tracked
+below.
 
 ## What's done
 
@@ -17,78 +18,70 @@ Remaining work tracked below.
   `finalAttrs` via `lib.fix`, and forwards everything else through
   `stdenvArgs`. No more hand-rolled env / cmake / meson duplication.
 - `layers.derivation` is deliberately left as the minimal
-  `makeDerivationArgument`-only layer, so packages like `hello` that
-  are already locked into a specific drvPath in the single-fixpoint
-  series don't see any behavioural change.
-
-## What's left
-
-1. **Share code with `stdenv/generic/make-derivation.nix`.**
-   `layers.stdenvMkDerivation` still re-derives its env handling,
-   cmakeFlags, and NIX_MAIN_PROGRAM logic inline. Upstream
-   `make-derivation.nix` does the same work in the same way; the two
-   could share a helper file that both `mkDerivation` and
-   `layers.stdenvMkDerivation` import, rather than maintaining the
-   logic in two places. The extraction needs to be bit-identical and
-   covered by `tests.mk-derivation-as-package` before landing.
+  `makeDerivationArgument`-only layer, so packages like `hello` and
+  `netlify-cli` that are locked into a specific drvPath in the
+  single-fixpoint series don't see any behavioural change.
+- `pkgs/build-support/lib/mk-derivation-extras.nix` is the shared
+  helper used by both `stdenv/generic/make-derivation.nix` and
+  `layers.stdenvMkDerivation` for `makeCMakeFlags`, `makeMesonFlags`,
+  and the `envWithMainProgram` NIX_MAIN_PROGRAM overlay.
+- `buildHelperAsPackage` and `buildNpmPackageAsPackage` (the override
+  hatch and its pre-applied variant) have been removed — `write-good`
+  is on the native `layers.buildNpmPackage` composition, so the
+  escape hatch had no remaining callers.
 
 ## Follow-up steps
 
-1. **Share env / cmakeFlags / mesonFlags / NIX_MAIN_PROGRAM logic with
-   `make-derivation.nix`.**
-   Upstream `pkgs/stdenv/generic/make-derivation.nix` does the same
-   work the new layer does — the two are source-identical duplicates.
-   Extract the shared pieces into a helper file (maybe
-   `pkgs/stdenv/generic/mk-derivation-extras.nix`) that both
-   `mkDerivation` and `layers.stdenvMkDerivation` import, and verify
-   drvPath parity against `tests.mk-derivation-as-package` before
-   landing.
+1. **Share `envWithMainProgram` / `makeCMakeFlags` / `makeMesonFlags`
+   between `make-derivation.nix` and `layers.stdenvMkDerivation`.**
+   *Done.* See `pkgs/build-support/lib/mk-derivation-extras.nix`.
+   Both code paths now import from the same helper, so adding new
+   mkDerivation-level semantics only has to land in one place.
 
-2. **Retire `buildHelperAsPackage`'s `stdenv` override.**
-   Once language helpers can compose `layers.stdenvMkDerivation`
-   natively, the `helper.override { stdenv = stdenv // { mkDerivation
-   = mkDerivationAsPackage stdenv; }; }` incantation can be replaced
-   with proper layer composition. `buildHelperAsPackage` either stays
-   as a compat shim for legacy `extendMkDerivation`-based helpers, or
-   gets removed once the canary packages migrate.
+2. **Retire `buildHelperAsPackage`'s `stdenv` override and its
+   `buildNpmPackageAsPackage` pre-applied variant.** *Done.*
+   `write-good` is now on the native `layers.buildNpmPackage`
+   composition alongside `netlify-cli`, so the override hatch and the
+   pre-applied wrapper both got removed.
 
-3. **Port canaries off the `buildHelperAsPackage` escape hatch.**
-   `write-good` currently routes through
-   `buildNpmPackageAsPackage = buildHelperAsPackage buildNpmPackage`,
-   which is a stopgap. A full migration would produce a
-   `layers.buildNpmPackage`-style native layer that composes on top
-   of `layers.stdenvMkDerivation`, and drop the override trick.
+3. **Remaining sharing: extract `checkedEnv` / `env` validation.**
+   Upstream `make-derivation.nix` has a `checkedEnv` block that
+   (a) rejects `env` overlapping with derivation-arg keys and
+   (b) type-checks the values. `layers.stdenvMkDerivation` doesn't
+   validate env today. Move the validation into
+   `mk-derivation-extras.nix` as a shared helper and call it from
+   both sides, so the layer also catches mistakes. Requires growing
+   `tests.mk-derivation-as-package` to cover a representative
+   invalid-env case before landing, otherwise the behavior change is
+   invisible.
 
 ## Risks and unknowns
 
-- **`overrideAttrs` interaction**: `mkDerivation` has its own
-  finalAttrs fixpoint; we'd need to make sure the outer mkPackage
-  fixpoint and the `lib.fix` used by `mk-derivation.nix`'s
-  `asFun`-plus-`finalAttrs` form still compose without double
-  fixpointing or surprising reference semantics.
+- **Blast radius**: `make-derivation.nix` is ~900 lines and is used
+  by every package in nixpkgs. Any further extraction has to stay
+  bit-identical. The `tests.mk-derivation-as-package` regression
+  suite (18+ cases including `__structuredAttrs` / `overrideAttrs`
+  legacy shapes) plus a spot-check of hello / bash / coreutils /
+  netlify-cli / write-good drvPaths are the smoke test. More
+  coverage is wanted for fixed-output derivations and multi-output
+  reference hygiene before further extractions.
 
-- **Blast radius**: `make-derivation.nix` is ~900 lines and is used by
-  every package in nixpkgs. Extracting logic has to be bit-identical.
-  The mk-derivation-as-package regression test suite (already in
-  place, 17 tests at last count, including `__structuredAttrs`) is
-  the right smoke-test for parity; likely needs to grow to cover
-  more corner cases (fixed-output derivations, multi-output reference
-  hygiene, …) before trusting the extraction.
-
-- **Scope creep vs. "just a layer"**: the layer doesn't need to
-  implement everything make-derivation.nix does on day one. A first
-  cut can subsume just the pieces mkDerivationAsPackage currently
-  reimplements, with explicit fall-through to the existing
-  `stdenv.mkDerivation` for anything else, and grow from there.
+- **Scope creep vs. "just a layer"**: the layer subsumes what
+  `mk-derivation.nix` used to reimplement plus the bits that
+  `make-derivation.nix` keeps around `makeDerivationArgument`. It
+  deliberately does not try to replicate every feature of upstream
+  `make-derivation.nix` — anything not yet reached is still handled
+  by the ambient `stdenv.mkDerivation` for anyone who wants it.
 
 ## Starting points
 
-- `pkgs/stdenv/generic/make-derivation.nix` — the source to share
-  with.
+- `pkgs/build-support/lib/mk-derivation-extras.nix` — the shared
+  helper. Next work should extend it in place rather than forking.
+- `pkgs/stdenv/generic/make-derivation.nix` — the upstream entry
+  point, now importing from the shared helper.
 - `pkgs/build-support/package/make-package.nix` —
-  `layers.stdenvMkDerivation` lives here; its env / cmakeFlags /
-  mesonFlags / NIX_MAIN_PROGRAM block is the piece that needs to
-  become a shared helper.
+  `layers.stdenvMkDerivation` lives here and imports from the same
+  shared helper.
 - `pkgs/build-support/package/mk-derivation.nix` — the shim is now
   just the argument-shape adapter, which is what callers see.
 - `pkgs/test/mk-derivation-as-package.nix` — regression suite
