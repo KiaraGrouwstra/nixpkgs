@@ -73,6 +73,31 @@ let
       expr = overriddenPackage.drvPath == overriddenViaExternalDeps.drvPath;
       expected = true;
     };
+
+    # baseLayer used to dereference `this.meta` unconditionally. Packages
+    # that omit `meta` should evaluate cleanly — meta defaults to `{ }`
+    # in baseLayer and the drvAttrs-dependent enrichment happens in
+    # layers.derivation.
+    test-no-meta-does-not-crash = {
+      expr = (
+        pkgs.mkPackage (
+          { layers, stdenv, ... }:
+          [
+            (layers.derivation { inherit stdenv; })
+            (this: old: {
+              name = "no-meta-test";
+              version = "0.1";
+              stdenvArgs = {
+                inherit src;
+                dontUnpack = true;
+                installPhase = "mkdir -p $out";
+              };
+            })
+          ]
+        )
+      ).name;
+      expected = "no-meta-test";
+    };
   };
 in
 stdenvNoCC.mkDerivation (finalAttrs: {

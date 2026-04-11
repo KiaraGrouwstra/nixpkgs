@@ -15,13 +15,6 @@ let
 
   baseLayer = this: {
     pos = builtins.unsafeGetAttrPos "name" this;
-    # TODO: drvAttrs won't be available in RFC 92 dynamic derivations or multi-derivation packages.
-    validity = checkMeta.assertValidity {
-      inherit (this.public) meta;
-      attrs = this.drvAttrs // {
-        inherit (this) meta;
-      };
-    };
 
     # In the repl, use :p pkg.help
     # Since https://github.com/NixOS/nix/pull/10208
@@ -49,6 +42,11 @@ let
 
     deps = { };
 
+    # Default to an empty meta so packages that don't set one — e.g.
+    # pure `mkPackage` usages without a derivation layer — don't crash
+    # when `public.meta` is read.
+    meta = { };
+
     public =
       builtins.intersectAttrs {
         tests = null;
@@ -61,19 +59,11 @@ let
         */
         type = "derivation";
 
-        # FIXME: this assumes this.drvAttrs, which is a bad dependency on the
-        #        derivation layer
-        meta = checkMeta.commonMeta {
-          inherit (this) validity pos;
-          attrs = this.drvAttrs // {
-            inherit (this) meta;
-          };
-          references =
-            this.drvAttrs.nativeBuildInputs or [ ]
-            ++ this.drvAttrs.buildInputs or [ ]
-            ++ this.drvAttrs.propagatedNativeBuildInputs or [ ]
-            ++ this.drvAttrs.propagatedBuildInputs or [ ];
-        };
+        # Plain pass-through. `layers.derivation` (or any other layer
+        # that produces an actual derivation) is expected to replace
+        # this with the commonMeta-processed version on its own
+        # `old.public`.
+        inherit (this) meta;
 
         inherit (this) help name;
 
@@ -120,8 +110,22 @@ let
           outputSpecified = true;
         }
       );
+      # checkMeta's view of the package: raw derivation args plus
+      # whatever `meta` the package set. Shared by both `validity`
+      # and the enriched `public.meta` below.
+      checkedAttrs = this.drvAttrs // { inherit (this) meta; };
     in
     {
+      # Moved out of `baseLayer`: both `validity` and the commonMeta
+      # enrichment of `public.meta` fundamentally reference `drvAttrs`,
+      # which is populated *by this layer*. Keeping them here means
+      # packages built without a derivation layer (or with a future
+      # multi-derivation / RFC 92 dynamic-derivation layer) don't trip
+      # on a missing `drvAttrs` just to compute meta.
+      validity = checkMeta.assertValidity {
+        inherit (this.public) meta;
+        attrs = checkedAttrs;
+      };
       drvAttrs = stdenv.makeDerivationArgument (
         (
           if this ? version then
@@ -139,6 +143,17 @@ let
       drvOutAttrs = builtins.derivationStrict this.drvAttrs;
       public =
         old.public
+        // {
+          meta = checkMeta.commonMeta {
+            inherit (this) validity pos;
+            attrs = checkedAttrs;
+            references =
+              this.drvAttrs.nativeBuildInputs or [ ]
+              ++ this.drvAttrs.buildInputs or [ ]
+              ++ this.drvAttrs.propagatedNativeBuildInputs or [ ]
+              ++ this.drvAttrs.propagatedBuildInputs or [ ];
+          };
+        }
         // rec {
           outPath =
             assert this.validity.handled;
