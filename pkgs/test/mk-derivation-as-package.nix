@@ -102,6 +102,31 @@ let
         b = stdenv.mkDerivation args;
       };
 
+    # `__structuredAttrs = true` changes how `env` is serialised:
+    # in addition to the usual top-level merge, stdenv.mkDerivation
+    # also keeps the env attrset nested under `structuredAttrs.env`.
+    # The shim must mirror both behaviours to round-trip drvPaths.
+    structuredAttrs =
+      let
+        args = {
+          pname = "compat-sa";
+          version = "1.0";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          __structuredAttrs = true;
+          env = {
+            SOME_VAR = "hello";
+            OTHER_VAR = "world";
+          };
+          meta.mainProgram = "compat-sa";
+        };
+      in
+      {
+        a = mkDerivationAsPackage stdenv args;
+        b = stdenv.mkDerivation args;
+      };
+
     # `.overrideAttrs` must accept all three legacy shapes:
     #   - plain attrset
     #   - `prev: { ... }` (one arg)
@@ -203,6 +228,11 @@ let
     test-envAndMainProgram-drvPath = {
       expr = pairs.envAndMainProgram.a.drvPath;
       expected = pairs.envAndMainProgram.b.drvPath;
+    };
+
+    test-structuredAttrs-drvPath = {
+      expr = pairs.structuredAttrs.a.drvPath;
+      expected = pairs.structuredAttrs.b.drvPath;
     };
 
     test-overrideAttrs-plain-drvPath = {

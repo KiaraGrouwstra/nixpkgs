@@ -12,8 +12,10 @@
   - `pname` / `version` / `name`
   - `passthru`           (merged into `public`, and exposed under `.passthru`)
   - `meta` (with `meta.mainProgram` → `NIX_MAIN_PROGRAM` env injection)
-  - `env = { ... }` in non-structured-attrs mode (merged top-level into
-    the derivation, matching `stdenv.mkDerivation`'s semantics)
+  - `env = { ... }` in both non-structured-attrs and
+    `__structuredAttrs = true` modes, matching `stdenv.mkDerivation`'s
+    top-level-merge and nested-under-`structuredAttrs.env` semantics
+    respectively
   - `finalAttrs.finalPackage`, referencing the fully-realized package attrset
   - `.overrideAttrs` in all three legacy shapes — plain attrset,
     `prev: { ... }`, and `final: prev: { ... }` — with drvPath parity
@@ -26,8 +28,6 @@
   What is not (yet) supported:
 
   - Per-output reference hygiene beyond what `layers.derivation` already does
-  - `__structuredAttrs` special handling beyond what
-    `stdenv.makeDerivationArgument` already does
 
   This is enough to prove the approach, and enough to build e.g. hello's
   pre-mkPackage form through mkPackage without changing the drvPath.
@@ -73,17 +73,27 @@ mkPackage (
         );
         passthru = attrs.passthru or { };
         meta = attrs.meta or { };
-        # Legacy mkDerivation special-cases `env`: in non-structured-attrs
-        # mode the env vars are merged into the derivation as top-level
-        # attributes (see `derivation (derivationArg // checkedEnv)` in
-        # stdenv/generic/make-derivation.nix). Mirror that by extracting
-        # `env` here and merging it into stdenvArgs, with mainProgram's
-        # NIX_MAIN_PROGRAM injection on top.
+        # Legacy mkDerivation special-cases `env`:
+        #
+        #   * In non-structured-attrs mode, the env attrset is removed
+        #     from the derivation args and merged into the outermost
+        #     `derivation` call top-level (see
+        #     `derivation (derivationArg // checkedEnv)` in
+        #     `stdenv/generic/make-derivation.nix`).
+        #
+        #   * In structured-attrs mode, the env attrset is additionally
+        #     preserved as a nested `env` key inside the derivation
+        #     args, so it round-trips through `structuredAttrs.env`.
+        #
+        # Mirror both by extracting `env` here and splicing it into
+        # `stdenvArgs` appropriately, with `meta.mainProgram` injected
+        # as `NIX_MAIN_PROGRAM` on top.
         envAttrs =
           (attrs.env or { })
           // lib.optionalAttrs (meta ? mainProgram && meta.mainProgram != null) {
             NIX_MAIN_PROGRAM = meta.mainProgram;
           };
+        structuredAttrs = attrs.__structuredAttrs or false;
         forwarded = builtins.removeAttrs attrs reserved;
       in
       {
@@ -100,10 +110,15 @@ mkPackage (
         inherit (attrs) version;
       }
       // {
-        stdenvArgs = old.stdenvArgs or { } // forwarded // envAttrs // {
-          cmakeFlags = makeCMakeFlags attrs;
-          mesonFlags = makeMesonFlags attrs;
-        };
+        stdenvArgs =
+          old.stdenvArgs or { }
+          // forwarded
+          // envAttrs
+          // lib.optionalAttrs structuredAttrs { env = envAttrs; }
+          // {
+            cmakeFlags = makeCMakeFlags attrs;
+            mesonFlags = makeMesonFlags attrs;
+          };
         inherit meta;
         public = old.public // passthru // {
           inherit passthru;
