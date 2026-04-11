@@ -166,6 +166,55 @@ let
       };
   };
 
+  # Probes for the env-validation helper shared with upstream
+  # make-derivation.nix. Both should *fail* to evaluate, and each
+  # should fail the same way through the shim as through the legacy
+  # helper.
+  envValidationProbes = {
+    # `env` overlapping with a top-level derivation-arg key.
+    overlap = {
+      a = builtins.tryEval (
+        (mkDerivationAsPackage stdenv {
+          name = "compat-env-overlap";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          env = { name = "whoops"; };
+        }).drvPath
+      );
+      b = builtins.tryEval (
+        (stdenv.mkDerivation {
+          name = "compat-env-overlap";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          env = { name = "whoops"; };
+        }).drvPath
+      );
+    };
+    # `env` value that isn't a scalar or derivation.
+    badType = {
+      a = builtins.tryEval (
+        (mkDerivationAsPackage stdenv {
+          name = "compat-env-badtype";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          env = { FOO = [ "a" "b" ]; };
+        }).drvPath
+      );
+      b = builtins.tryEval (
+        (stdenv.mkDerivation {
+          name = "compat-env-badtype";
+          inherit src;
+          dontUnpack = true;
+          installPhase = "mkdir -p $out";
+          env = { FOO = [ "a" "b" ]; };
+        }).drvPath
+      );
+    };
+  };
+
   # Build one with a nativeBuildInputs dependency to exercise the real build path.
   buildable = mkDerivationAsPackage stdenvNoCC {
     pname = "compat-buildable";
@@ -246,6 +295,27 @@ let
     test-overrideAttrs-twoArg-drvPath = {
       expr = pairs.overrideAttrs.twoArg.a.drvPath;
       expected = pairs.overrideAttrs.twoArg.b.drvPath;
+    };
+
+    # `env` overlapping with a derivation-arg key must fail to
+    # evaluate through both mkDerivationAsPackage and stdenv.mkDerivation.
+    test-env-overlap-rejects = {
+      expr = envValidationProbes.overlap.a.success;
+      expected = false;
+    };
+    test-env-overlap-rejects-matches-legacy = {
+      expr = envValidationProbes.overlap.a.success == envValidationProbes.overlap.b.success;
+      expected = true;
+    };
+
+    # `env` with a non-scalar value must likewise fail through both.
+    test-env-badtype-rejects = {
+      expr = envValidationProbes.badType.a.success;
+      expected = false;
+    };
+    test-env-badtype-rejects-matches-legacy = {
+      expr = envValidationProbes.badType.a.success == envValidationProbes.badType.b.success;
+      expected = true;
     };
 
     test-buildable-name = {

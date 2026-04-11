@@ -202,6 +202,7 @@ let
         makeCMakeFlags
         makeMesonFlags
         envWithMainProgram
+        validateEnv
         ;
     in
     this: old:
@@ -219,21 +220,48 @@ let
       );
 
       rawStdenvArgs = this.stdenvArgs;
+      rawEnv = rawStdenvArgs.env or { };
       structured = rawStdenvArgs.__structuredAttrs or false;
 
       envAttrs = envWithMainProgram {
-        env = rawStdenvArgs.env or { };
+        env = rawEnv;
         inherit (this) meta;
       };
 
-      processedStdenvArgs =
-        (builtins.removeAttrs rawStdenvArgs [ "env" ])
-        // envAttrs
-        // lib.optionalAttrs structured { env = envAttrs; }
+      # The name / pname / version injection that
+      # `stdenv.makeDerivationArgument` will see. Factored out so the
+      # env-overlap check below sees the same key space.
+      nameArgs =
+        if this ? version then
+          {
+            pname = this.name;
+            inherit (this) version;
+          }
+        else
+          {
+            inherit (this) name;
+          };
+
+      # Everything that will end up in the derivation-arg attrset
+      # *other* than `env` itself. Computed before `checkedEnv` so we
+      # have something to check for key-overlap against — mirroring
+      # `derivationArg` in `make-derivation.nix`.
+      nonEnvProcessedArgs =
+        nameArgs
+        // (builtins.removeAttrs rawStdenvArgs [ "env" ])
+        // lib.optionalAttrs structured { env = checkedEnv; }
         // {
           cmakeFlags = makeCMakeFlags rawStdenvArgs;
           mesonFlags = makeMesonFlags rawStdenvArgs;
         };
+
+      checkedEnv = validateEnv {
+        env = rawEnv;
+        overlaidEnv = envAttrs;
+        derivationArgs = nonEnvProcessedArgs;
+      };
+
+      processedStdenvArgs = nonEnvProcessedArgs // checkedEnv;
 
       checkedAttrs = this.drvAttrs // { inherit (this) meta; };
     in
@@ -242,20 +270,7 @@ let
         inherit (this.public) meta;
         attrs = checkedAttrs;
       };
-      drvAttrs = stdenv.makeDerivationArgument (
-        (
-          if this ? version then
-            {
-              pname = this.name;
-              inherit (this) version;
-            }
-          else
-            {
-              inherit (this) name;
-            }
-        )
-        // processedStdenvArgs
-      );
+      drvAttrs = stdenv.makeDerivationArgument processedStdenvArgs;
       drvOutAttrs = builtins.derivationStrict this.drvAttrs;
       public =
         old.public

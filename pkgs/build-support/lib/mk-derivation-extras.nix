@@ -37,4 +37,52 @@ in
     // lib.optionalAttrs (meta.mainProgram or null != null) {
       NIX_MAIN_PROGRAM = meta.mainProgram;
     };
+
+  /**
+    Validate the effective `env` attrset for a stdenv.mkDerivation-
+    style package. Three checks, matching upstream `make-derivation.nix`'s
+    `checkedEnv` block:
+
+    1. The raw user-supplied `env` must be an attrset and not a
+       derivation. Guards against `env = someDerivation` mistakes
+       where the user forgot to nest.
+    2. The overlaid env (with NIX_MAIN_PROGRAM) must not collide
+       with any key in the derivation-arg attrset.
+    3. Each value must be a scalar (string / bool / int) or a
+       derivation; other types (attrsets, lists, functions) don't
+       make sense as environment variables.
+
+    Returns the overlaid env on success. Takes:
+
+      - `env`: raw user-supplied env attrset (pre-overlay)
+      - `overlaidEnv`: env with NIX_MAIN_PROGRAM overlaid, as returned
+        by `envWithMainProgram`
+      - `derivationArgs`: the derivation-arg attrset to check for
+        overlap, i.e. everything else passed to the final
+        `derivation` call
+  */
+  validateEnv =
+    {
+      env,
+      overlaidEnv,
+      derivationArgs ? { },
+    }:
+    let
+      overlappingNames = builtins.attrNames (builtins.intersectAttrs overlaidEnv derivationArgs);
+      prettyPrint = lib.generators.toPretty { };
+      makeError =
+        name:
+        "  - ${name}: in `env`: ${prettyPrint overlaidEnv.${name}}; in derivation arguments: ${prettyPrint derivationArgs.${name}}";
+      errors = lib.concatMapStringsSep "\n" makeError overlappingNames;
+    in
+    assert lib.assertMsg (lib.isAttrs env && !lib.isDerivation env)
+      "`env` must be an attribute set of environment variables. Set `env.env` or pick a more specific name.";
+    assert lib.assertMsg (overlappingNames == [ ])
+      "The `env` attribute set cannot contain any attributes passed to derivation. The following attributes are overlapping:\n${errors}";
+    lib.mapAttrs (
+      n: v:
+      assert lib.assertMsg (lib.isString v || lib.isBool v || lib.isInt v || lib.isDerivation v)
+        "The `env` attribute set can only contain derivation, string, boolean or integer attributes. The `${n}` attribute is of type ${builtins.typeOf v}.";
+      v
+    ) overlaidEnv;
 }
