@@ -32,12 +32,6 @@ let
     };
   };
 
-  # evaluated = lib.evalOption (mkOption { type = lib.contract.definitionType; }) arithmeticInterface;
-  # Uses the raw `_mkProviderType` rather than the `forModule` wrapper because
-  # the single `services.increment.arithmetic` option absorbs requests from
-  # three sibling contract types (`noProvider`, `by`) via
-  # `lib.mkMerge` below; the wrapped form would pre-bind one contract's
-  # `_requests`, which would be wrong for the other two.
   inherit (lib.contract.forModule config) arithmetic;
 
   mkProvider =

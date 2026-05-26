@@ -100,7 +100,7 @@ in
 }
 ```
 
-`mkProviderType { fulfill, ... }` produces a `nestedAttrsOf submodule` type whose entries each have `request`, `result`, and any `providerOptions` declared on the provider. `fulfill` (`request -> result`) or its lower-level variant `fulfill'` (`{ request, name } -> result`) computes the result from the request at `mkDefault` priority.
+`mkProviderType { fulfill, ... }` produces a `nestedAttrsOf submodule` type whose entries each have `request`, `result`, and a `providerOptions` attrset of provider-specific options declared on the provider. `fulfill` (`request -> result`) or its lower-level variant `fulfill'` (`{ request, name } -> result`) computes the result from the request at `mkDefault` priority.
 
 `providers.<name>` stores `{ module, contract? }`:
 
@@ -113,7 +113,7 @@ For lib-only providers that don't need a wrapping submodule, the option is itsel
 { lib, config, options, ... }:
 {
   options.services.increment.arithmetic = lib.mkOption {
-    type = config.contracts.arithmetic.mkProviderType {
+    type = (lib.contract.forModule config).arithmetic.mkProviderType {
       fulfill =
         { value }:
         {

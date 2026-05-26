@@ -126,14 +126,15 @@ submodule (contract: {
           ) (lib.getAttrs [ "request" "result" ] interface);
         });
     };
-    _mkProviderType = mkOption {
+    mkProviderType = mkOption {
       description = ''
         Create a `nestedAttrsOf` type for provider instances.
 
-        Note that this should not be used directly, as `defaults` specified get lost once any value gets set manually.
-        Instead, use `config.contracts.<contract>.mkProviderType`.
+        Each instance entry has `request`, `result`, and a `providerOptions`
+        attrset holding any provider-specific options declared via the
+        `providerOptions` argument.
 
-        `<contract>._mkProviderType :: { providerOptions?, overrides?, fulfill?, fulfill'? } -> optionType`
+        `<contract>.mkProviderType :: { providerOptions?, overrides?, fulfill?, fulfill'? } -> optionType`
 
         **Inputs:**
 
@@ -144,6 +145,8 @@ submodule (contract: {
         `providerOptions`
 
         : 2\. Additional option declarations of the provider outside of the contract's request/result.
+        These are nested under a dedicated `providerOptions` submodule on each instance,
+        so they don't share a parent submodule with `request`/`result`.
 
         `fulfill`
 
@@ -157,13 +160,6 @@ submodule (contract: {
         : 4\. Optional function `{ request, name } -> result`. Lower-level
         variant of `fulfill` exposing the instance `name`. At most one of
         `fulfill` / `fulfill'` may be set.
-
-        `_requests`
-
-        : 5\. Internal. Pre-bound by `contracts.<contract>.mkProviderType`, which is the
-        recommended call site for providers. Forwards consumer `want` request data
-        into each leaf at `mkDefault` priority (1000) so provider-specific options
-        do not silently mask consumer wants via `nestedAttrsOf` leaf-priority filtering.
 
         **Example:**
 
@@ -228,21 +224,20 @@ submodule (contract: {
                     default = { };
                     type = mkExtended "result";
                   };
-                }
-                // providerOptions;
+                  providerOptions = mkOption {
+                    description = "Provider-specific configuration for this instance.";
+                    default = { };
+                    type = submodule { options = providerOptions; };
+                  };
+                };
               }
               # Forward consumer `want` request data at `mkDefault` (priority 1000)
               # so it beats `overrides.request.<field>.default` (`mkOptionDefault`,
               # priority 1500) but loses to explicit deployer writes (normal, 100).
-              # Without this, writing any provider-specific option causes
-              # `nestedAttrsOf`'s leaf-level priority filtering to drop the outer
-              # `mkOptionDefault` default that carried the consumer's want,
-              # leaving `overrides.request.<field>.default` as the only surviving
-              # value -- silently masking the consumer's declared overrides.
-              #
-              # The path-split search strips the provider option path prefix from
-              # `options.request.loc` to recover the leaf's position within
-              # `_requests` (the want-derived request tree pre-bound by the caller).
+              # Without this, a tree-level `mkOptionDefault` default (typically
+              # `default = config.contracts.<name>.requests`) is filtered out by
+              # the option pipeline as soon as any normal-priority deployer write
+              # touches the provider option, dropping the want data.
               (
                 { options, ... }:
                 if _requests == null then

@@ -14,7 +14,7 @@
       { config, ... }:
       {
         contracts.fileSecrets.defaultProvider = config.contracts.fileSecrets.providers.hardcoded-secret;
-        testing.hardcoded-secret.fileSecrets."mysecret".content = config.test.content;
+        testing.hardcoded-secret.fileSecrets."mysecret".providerOptions.content = config.test.content;
       }
     )
   ];

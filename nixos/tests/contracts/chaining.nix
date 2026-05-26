@@ -103,7 +103,7 @@ in
         };
 
         # Set up credential content for the hardcoded-secret provider.
-        testing.hardcoded-secret.fileSecrets.pgProvider.credential.content = "s3cret-db-password";
+        testing.hardcoded-secret.fileSecrets.pgProvider.credential.providerOptions.content = "s3cret-db-password";
 
         # Default providers.
         contracts.databaseConnection.defaultProvider = config.contracts.databaseConnection.providers.pgProvider;

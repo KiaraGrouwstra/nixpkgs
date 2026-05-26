@@ -109,8 +109,10 @@ in
                             # options shared between any provider of the `${contractName}` contract
                             # "<attr>" = ...;
                           };
-                          # provider-specific options:
-                          # "<opt>" = ...;
+                          providerOptions = {
+                            # provider-specific options:
+                            # "<opt>" = ...;
+                          };
                         };
                       }
                     ${"'"}';
@@ -439,75 +441,18 @@ in
                   description = ''
                     Make the type for an option to provider for the ${contractName} contract.
 
-                    Note that, for options that must work in the sandbox of the NixOS manual builds,
-                    one should instead use `(lib.contract.forModule config).${contractName}.mkProviderType`.
+                    Pre-binds `_requests` from this contract's `requests` view so consumer
+                    `want` request data is forwarded into each leaf at `mkDefault` priority,
+                    avoiding silent masking by the option pipeline's priority filtering when
+                    a deployer writes any leaf on the provider option.
 
-                    Unlike `contractDefinitions.${contractName}._mkProviderType`, automatically
-                    forwards consumer `want` request data into each leaf at `mkDefault` priority (1000),
-                    so provider-specific options do not silently mask consumer `want`s via
-                    `nestedAttrsOf` leaf-level priority filtering.
-
-                    `config.contracts.<contract>.mkProviderType :: { providerOptions?, overrides?, fulfill?, fulfill'? } -> optionType`
-
-                    **Inputs:**
-
-                    `overrides`
-
-                    : 1\. Overrides for `{ request, result }` submodule types (to e.g. add defaults)
-
-                    `providerOptions`
-
-                    : 2\. Additional option declarations of the provider outside of the contract's request/result.
-
-                    `fulfill`
-
-                    : 3\. Optional function `request -> result` that derives result values
-                    from request values. Applied with `mkDefault` priority so explicit
-                    result settings take precedence. Use `fulfill'` if the result also
-                    needs the instance `name`.
-
-                    `fulfill'`
-
-                    : 4\. Optional function `{ request, name } -> result`. Lower-level
-                    variant of `fulfill` exposing the instance `name`. At most one of
-                    `fulfill` / `fulfill'` may be set.
-
-                    `_requests`
-
-                    : 5\. Internal. Pre-bound by `contracts.<contract>.mkProviderType`, which is the
-                    recommended call site for providers. Forwards consumer `want` request data
-                    into each leaf at `mkDefault` priority (1000) so provider-specific options
-                    do not silently mask consumer wants via `nestedAttrsOf` leaf-priority filtering.
-
-                    **Example:**
-
-                    ```nix
-                    { lib, config, options, ... }:
-                    let
-                      inherit (config.contracts) arithmetic;
-                    in
-                    {
-                      imports = [
-                        # simple dummy contract with request/result both shaped `{ value: int }`
-                        <nixpkgs/nixos/tests/contracts/arithmetic-contract.nix>
-                      ];
-                      options.services.increment.arithmetic = lib.mkOption {
-                        default = arithmetic.requests;
-                        type = arithmetic.mkProviderType {
-                          fulfill = request: {
-                            value = request.value + 1;
-                          # };
-                        };
-                      };
-                      config = {
-                        contracts.arithmetic.providers.increment.module = options.services.increment.arithmetic;
-                      };
-                    }
-                    ```
+                    For modules that may run inside the NixOS manual's docs build sandbox
+                    (where the contracts module isn't imported), use
+                    `(lib.contract.forModule config).${contractName}.mkProviderType` instead.
                   '';
                   type = types.functionTo types.optionType;
                   readOnly = true;
-                  default = args: contractType._mkProviderType (args // { _requests = contract.config.requests; });
+                  default = args: contractType.mkProviderType (args // { _requests = contract.config.requests; });
                 };
               };
               # Provide the asserting default for `instances` via config rather

@@ -1,15 +1,14 @@
-# Regression test for the want-forwarding leakage in `mkProviderType`.
+# Coexistence check for `providerOptions` and consumer wants on the same instance.
 #
-# When a provider type declares `providerOptions` and the deployer writes
-# one such option at a contract instance, `nestedAttrsOf`'s leaf-level
-# priority handling drops the `mkOptionDefault`-priority value carrying the
-# consumer's `want` request data. `contracts.<name>.mkProviderType` re-applies
-# those wants at `mkDefault` priority via `_requests` to keep them visible
-# alongside the deployer-written provider option. This test exercises that
-# path eval-only: a provider with `providerOptions.extra`, a consumer want
-# overriding one request field while leaving another at its default, and a
-# deployer write at the provider's `extra` leaf -- the result must reflect
-# both the overridden and defaulted request fields.
+# With `providerOptions` nested under its own submodule key, a deployer write
+# at `instances.<name>.providerOptions.<opt>` and a consumer `want` on
+# `instances.<name>.request.<field>` are siblings under the instance submodule
+# rather than peers under a flat `nestedAttrsOf` submodule, so leaf-priority
+# filtering can't drop one because of the other. This test exercises that:
+# a consumer overrides one request field and leaves another at its default,
+# while the deployer writes a `providerOptions.extra` value at the same
+# instance -- the resolved instance must reflect both request fields and the
+# provider option.
 {
   lib,
   config,
@@ -21,7 +20,7 @@ let
 
   wantForwardingInterface = {
     meta = {
-      description = "Contract for want-forwarding regression tests.";
+      description = "Contract for providerOptions coexistence tests.";
       maintainers = [ ];
     };
     interface = {
@@ -51,19 +50,11 @@ in
     default = { };
   };
 
-  # Use `config.contracts.<name>.mkProviderType` (not the raw
-  # `contractDefinitions` one) so `_requests` is pre-bound -- that pre-binding
-  # is exactly the want-forwarding mechanism under test.
-  # Mirror real providers (e.g. `testing.hardcoded-secret`) by setting the
-  # whole requests tree as the option's `default`. That places the want-derived
-  # values at `mkOptionDefault` priority -- exactly what `nestedAttrsOf` leaf
-  # filtering drops when a deployer-written provider leaf appears at the same
-  # instance, unless `_requests` re-applies them at `mkDefault`.
   options.services.myProvider.wantForwarding = mkOption {
     default = config.contracts.wantForwarding.requests;
-    type = config.contracts.wantForwarding.mkProviderType {
+    type = (lib.contract.forModule config).wantForwarding.mkProviderType {
       providerOptions.extra = mkOption {
-        description = "Provider-specific leaf whose deployer write triggers the leakage path.";
+        description = "Provider-specific leaf set by the deployer.";
         type = types.int;
       };
       fulfill = request: {
@@ -78,10 +69,8 @@ in
     # Consumer overrides `a`, leaves `b` at its default of 2.
     contracts.wantForwarding.want.consumer.instance.request.a = 10;
 
-    # Deployer write at the provider-specific leaf, normal priority. This is
-    # the write that, pre-fix, causes the `want`s under the option's default to
-    # be dropped from the same instance.
-    services.myProvider.wantForwarding.consumer.instance.extra = 999;
+    # Deployer write at the provider-specific leaf, under `providerOptions`.
+    services.myProvider.wantForwarding.consumer.instance.providerOptions.extra = 999;
 
     # Register the provider and select it as the default.
     contracts.wantForwarding.providers.myProvider.module = options.services.myProvider.wantForwarding;

@@ -48,7 +48,7 @@ in
                   owner = "me";
                   mode = "0400";
                 };
-                content = "My Secret";
+                providerOptions.content = "My Secret";
               };
             }
           '';
@@ -88,7 +88,7 @@ in
           path: cfg':
           let
             name = lib.concatStringsSep "_" path;
-            source = writeText "hardcodedsecret_${name}_content" cfg'.content;
+            source = writeText "hardcodedsecret_${name}_content" cfg'.providerOptions.content;
             inherit (cfg') request result;
           in
           {
