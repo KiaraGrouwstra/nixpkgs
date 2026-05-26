@@ -16,7 +16,6 @@ in
   imports = [ ./arithmetic-contract.nix ];
   options.arithmetic = mkOption {
     description = "Arithmetic contract instances fulfilled by this increment provider.";
-    default = arithmetic.requests;
     type = arithmetic.mkProviderType {
       fulfill =
         { value }:
@@ -26,6 +25,7 @@ in
     };
   };
   config = {
+    arithmetic = arithmetic.defaultRequest;
     contracts.arithmetic.providers.increment.module = options.arithmetic;
     process.argv = [ "/run/current-system/sw/bin/true" ];
   };

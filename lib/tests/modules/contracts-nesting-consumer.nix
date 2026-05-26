@@ -22,7 +22,6 @@ in
   imports = [ ./contracts-arithmetic-contract.nix ];
 
   options.services.increment.arithmetic = mkOption {
-    default = arithmetic.requests;
     type = arithmetic.mkProviderType {
       fulfill =
         { value }:
@@ -33,6 +32,8 @@ in
   };
 
   config = {
+    services.increment.arithmetic = arithmetic.defaultRequest;
+
     # -- Consumer: varying nesting depths in want --
 
     # 2 layers: consumer + option (flat)

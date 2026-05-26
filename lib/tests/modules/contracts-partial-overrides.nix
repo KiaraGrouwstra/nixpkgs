@@ -51,7 +51,6 @@ in
   };
 
   options.services.myProvider.wantForwarding = mkOption {
-    default = config.contracts.wantForwarding.requests;
     type = (lib.contract.forModule config).wantForwarding.mkProviderType {
       providerOptions.extra = mkOption {
         description = "Provider-specific leaf set by the deployer.";
@@ -66,11 +65,14 @@ in
   config = {
     contractDefinitions.wantForwarding = wantForwardingInterface;
 
+    services.myProvider.wantForwarding = lib.mkMerge [
+      config.contracts.wantForwarding.defaultRequest
+      # Deployer write at the provider-specific leaf, under `providerOptions`.
+      { consumer.instance.providerOptions.extra = 999; }
+    ];
+
     # Consumer overrides `a`, leaves `b` at its default of 2.
     contracts.wantForwarding.want.consumer.instance.request.a = 10;
-
-    # Deployer write at the provider-specific leaf, under `providerOptions`.
-    services.myProvider.wantForwarding.consumer.instance.providerOptions.extra = 999;
 
     # Register the provider and select it as the default.
     contracts.wantForwarding.providers.myProvider.module = options.services.myProvider.wantForwarding;

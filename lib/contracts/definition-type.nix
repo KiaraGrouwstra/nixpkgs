@@ -174,7 +174,6 @@ submodule (contract: {
             <nixpkgs/nixos/tests/contracts/arithmetic-contract.nix>
           ];
           options.services.increment.arithmetic = lib.mkOption {
-            default = arithmetic.requests;
             type = arithmetic.mkProviderType {
               fulfill = request: {
                 value = request.value + 1;
@@ -182,6 +181,7 @@ submodule (contract: {
             };
           };
           config = {
+            services.increment.arithmetic = arithmetic.defaultRequest;
             contracts.arithmetic.providers.increment.module = options.services.increment.arithmetic;
           };
         }
@@ -195,7 +195,6 @@ submodule (contract: {
           overrides ? { },
           fulfill ? null,
           fulfill' ? null,
-          _requests ? null,
         }:
         assert lib.assertMsg (
           fulfill == null || fulfill' == null
@@ -231,38 +230,6 @@ submodule (contract: {
                   };
                 };
               }
-              # Forward consumer `want` request data at `mkDefault` (priority 1000)
-              # so it beats `overrides.request.<field>.default` (`mkOptionDefault`,
-              # priority 1500) but loses to explicit deployer writes (normal, 100).
-              # Without this, a tree-level `mkOptionDefault` default (typically
-              # `default = config.contracts.<name>.requests`) is filtered out by
-              # the option pipeline as soon as any normal-priority deployer write
-              # touches the provider option, dropping the want data.
-              (
-                { options, ... }:
-                if _requests == null then
-                  { }
-                else
-                  {
-                    config.request =
-                      let
-                        leafPath = lib.init options.request.loc;
-                        matchN = lib.findFirst (
-                          n:
-                          let
-                            v = lib.attrByPath (lib.drop n leafPath) null _requests;
-                          in
-                          v != null && v ? request
-                        ) null (lib.range 0 (lib.length leafPath));
-                        wantRequest =
-                          if matchN != null then
-                            (lib.attrByPath (lib.drop matchN leafPath) null _requests).request
-                          else
-                            null;
-                      in
-                      lib.mkIf (wantRequest != null) (lib.mkDefault wantRequest);
-                  }
-              )
             ]
             ++ lib.optional (fulfill'' != null) (
               { config, name, ... }:

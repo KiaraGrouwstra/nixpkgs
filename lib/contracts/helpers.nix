@@ -20,16 +20,8 @@
   isInstance = v: lib.isAttrs v && v ? result;
 
   /**
-    Rebind every contract's `mkProviderType` against a NixOS module's `config`,
-    returning an attrset shaped like `lib.contracts` extended with any
-    contracts defined inline on `config.contractDefinitions`.
-
-    For each contract, prefers the bridged form on `config.contracts.<name>.mkProviderType`
-    (which pre-binds `_requests` from the contract's `requests` view, so consumer want
-    data is forwarded into each leaf at `mkDefault` priority). Falls back to the pure
-    lib function when `config.contracts` is absent (e.g. inside the manual docs build's
-    per-module sandbox); the lib version produces an identical option-type shape, only
-    without runtime want forwarding, which is irrelevant to rendered docs.
+    Return an attrset shaped like `lib.contracts` extended with any contracts
+    defined inline on `config.contractDefinitions`.
 
     ```nix
     inherit (lib.contract.forModule config) fileSecrets databaseConnection;
@@ -39,18 +31,7 @@
 
     lib.contract.forModule :: moduleConfig -> { <contractName> = contract; ... }
   */
-  forModule =
-    moduleConfig:
-    let
-      contracts = lib.contracts // (moduleConfig.contractDefinitions or { });
-    in
-    lib.mapAttrs (
-      name: contract:
-      contract
-      // {
-        mkProviderType = moduleConfig.contracts.${name}.mkProviderType or contract.mkProviderType;
-      }
-    ) contracts;
+  forModule = moduleConfig: lib.contracts // (moduleConfig.contractDefinitions or { });
 
   /**
     Generic skeleton for a contract `behaviorTest`.

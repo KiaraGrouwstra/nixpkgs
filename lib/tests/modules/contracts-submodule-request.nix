@@ -58,7 +58,6 @@ in
   };
 
   options.services.urlbuilder.connection = mkOption {
-    default = config.contracts.connection.requests;
     type = connection.mkProviderType {
       fulfill =
         { name, connection }:
@@ -70,6 +69,8 @@ in
 
   config = {
     contractDefinitions.connection = connectionContractDef;
+
+    services.urlbuilder.connection = config.contracts.connection.defaultRequest;
 
     contracts.connection.want.myapp.db = {
       request = {

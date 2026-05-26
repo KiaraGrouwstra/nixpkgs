@@ -32,7 +32,6 @@ let
     in
     {
       options.services.increment.arithmetic = mkOption {
-        default = arithmetic.requests;
         type = arithmetic.mkProviderType {
           fulfill =
             { value }:
@@ -42,6 +41,7 @@ let
         };
       };
       config = {
+        services.increment.arithmetic = arithmetic.defaultRequest;
         contracts.arithmetic.providers.increment.module = options.services.increment.arithmetic;
         contracts.arithmetic.defaultProvider = arithmetic.providers.increment;
       };

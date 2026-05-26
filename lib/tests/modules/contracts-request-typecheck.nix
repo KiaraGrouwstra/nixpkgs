@@ -15,7 +15,6 @@ in
   imports = [ ./contracts-arithmetic-contract.nix ];
 
   options.services.increment.arithmetic = mkOption {
-    default = arithmetic.requests;
     type = arithmetic.mkProviderType {
       fulfill =
         { value }:
@@ -26,6 +25,8 @@ in
   };
 
   config = {
+    services.increment.arithmetic = arithmetic.defaultRequest;
+
     # Wrong type: "abc" is a string, but request.value expects an int.
     contracts.arithmetic.want.consumer.instance.request.value = "abc";
 

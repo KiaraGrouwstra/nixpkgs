@@ -14,6 +14,7 @@ For each contract type, `config.contracts.<type>` exposes:
 
 - `want.<consumer>.<...>`: entries declared by consumers, each carrying a `request` (typed by the contract's interface) and (once fulfilled) a `result`.
 - `requests`: read-side view of `want`, with everything except canonical request fields stripped. Providers read this.
+- `defaultRequest`: same as `requests` but with each leaf-field value wrapped in `lib.mkDefault`. Providers assign this to their own contract-typed option at the config level so the want-derived tree composes per-leaf with deployer writes.
 - `providers.<name>`: registered providers (see below).
 - `defaultProvider` / `defaultProviderName`: pick which provider fulfills `want` entries when no per-instance override is set.
 - `instances`: the resolved provider for each consumer/option pair (defaults to `defaultProvider`).
@@ -78,8 +79,6 @@ in
   options.testing.hardcoded-secret = lib.mkOption {
     type = lib.types.submodule {
       options.fileSecrets = lib.mkOption {
-        default = config.contracts.fileSecrets.requests;
-        defaultText = lib.literalExpression "config.contracts.fileSecrets.requests";
         type = fileSecrets.mkProviderType {
           overrides.request = {
             owner.default = "root";
@@ -96,11 +95,16 @@ in
     };
   };
 
-  config.contracts.fileSecrets.providers.hardcoded-secret.module = options.testing.hardcoded-secret;
+  config = {
+    testing.hardcoded-secret.fileSecrets = config.contracts.fileSecrets.defaultRequest;
+    contracts.fileSecrets.providers.hardcoded-secret.module = options.testing.hardcoded-secret;
+  };
 }
 ```
 
 `mkProviderType { fulfill, ... }` produces a `nestedAttrsOf submodule` type whose entries each have `request`, `result`, and a `providerOptions` attrset of provider-specific options declared on the provider. `fulfill` (`request -> result`) or its lower-level variant `fulfill'` (`{ request, name } -> result`) computes the result from the request at `mkDefault` priority.
+
+Providers convey consumer wants into their own contract-typed option by assigning `config.contracts.<type>.defaultRequest` at the config level. `defaultRequest` wraps each leaf request field in `lib.mkDefault`, so the want-derived tree sits at the same outer-option priority as deployer writes -- `nestedAttrsOf` then composes them per-leaf instead of the option pipeline filtering the want tree out wholesale.
 
 `providers.<name>` stores `{ module, contract? }`:
 

@@ -52,8 +52,6 @@ in
               };
             }
           '';
-          default = config.contracts.${contract}.requests;
-          defaultText = lib.literalExpression "config.contracts.${contract}.requests";
           type = fileSecrets.mkProviderType {
             overrides.request = {
               owner.default = "root";
@@ -79,6 +77,7 @@ in
   };
 
   config = {
+    testing.hardcoded-secret.${contract} = config.contracts.${contract}.defaultRequest;
     contracts.${contract}.providers.hardcoded-secret.module = options.testing.hardcoded-secret;
 
     systemd.services = lib.mkMerge [

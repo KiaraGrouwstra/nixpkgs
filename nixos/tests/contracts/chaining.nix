@@ -73,7 +73,6 @@ in
 
       options.services.pgProvider.databaseConnection = mkOption {
         description = "Database connection instances fulfilled by this provider.";
-        default = config.contracts.databaseConnection.requests;
         type = databaseConnection.mkProviderType {
           fulfill =
             { dbName }:
@@ -85,6 +84,8 @@ in
 
       config = {
         contractDefinitions.databaseConnection = dbContractDef;
+
+        services.pgProvider.databaseConnection = config.contracts.databaseConnection.defaultRequest;
 
         # Consumer wiring: register want, read result.
         contracts.databaseConnection.want.webapp.db = config.services.webapp.db;

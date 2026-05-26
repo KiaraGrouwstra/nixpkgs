@@ -55,7 +55,6 @@ in
   };
 
   options.services.increment.versioned = mkOption {
-    default = versioned.requests;
     type = versioned.mkProviderType {
       fulfill =
         { newValue }:
@@ -66,6 +65,8 @@ in
   };
 
   config = {
+    services.increment.versioned = versioned.defaultRequest;
+
     # Consumer uses the old (renamed) option name.
     contracts.versioned.want.consumer.instance.request.oldValue = 5;
 

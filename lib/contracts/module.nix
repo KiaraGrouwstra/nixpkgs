@@ -165,7 +165,6 @@ in
                     in
                     {
                       options.services."<consumer>"."<option>" = lib.mkOption {
-                        default = config.contracts.${contractName}.requests;
                         type = ${contractName}.mkContract {
                           request = {
                             # "<attr>".default = ...;
@@ -215,6 +214,38 @@ in
                   defaultText = lib.literalExpression ''
                     lib.mapNestedAttrs' wantType
                       (v: { request = lib.getAttrs (lib.attrNames interface.request) v.request; })
+                      contract.config.want
+                  '';
+                };
+                defaultRequest = mkOption {
+                  description = ''
+                    Request data for the `${contractName}` contract with each
+                    request-field value wrapped in `lib.mkDefault`, ready for a
+                    provider module to assign at the config level:
+
+                    ```nix
+                    config.<provider>.${contractName} =
+                      config.contracts.${contractName}.defaultRequest;
+                    ```
+
+                    Using a config-level assignment (rather than
+                    `mkOption.default = config.contracts.${contractName}.requests`)
+                    keeps the provider's want-derived tree at normal priority at
+                    the outer option level, so it composes per-leaf with deployer
+                    writes via `nestedAttrsOf` priority handling instead of being
+                    filtered out wholesale.
+                  '';
+                  type = nestedAttrsOf raw;
+                  default =
+                    lib.mapNestedAttrs' wantType (v: {
+                      request = lib.mapAttrs (_: lib.mkDefault) (
+                        lib.getAttrs (lib.attrNames interface.request) v.request
+                      );
+                    }) contract.config.want;
+                  defaultText = lib.literalExpression ''
+                    lib.mapNestedAttrs' wantType
+                      (v: { request = lib.mapAttrs (_: lib.mkDefault)
+                        (lib.getAttrs (lib.attrNames interface.request) v.request); })
                       contract.config.want
                   '';
                 };
@@ -439,20 +470,12 @@ in
                 };
                 mkProviderType = mkOption {
                   description = ''
-                    Make the type for an option to provider for the ${contractName} contract.
-
-                    Pre-binds `_requests` from this contract's `requests` view so consumer
-                    `want` request data is forwarded into each leaf at `mkDefault` priority,
-                    avoiding silent masking by the option pipeline's priority filtering when
-                    a deployer writes any leaf on the provider option.
-
-                    For modules that may run inside the NixOS manual's docs build sandbox
-                    (where the contracts module isn't imported), use
-                    `(lib.contract.forModule config).${contractName}.mkProviderType` instead.
+                    Convenience alias for
+                    `contractDefinitions.${contractName}.mkProviderType`.
                   '';
                   type = types.functionTo types.optionType;
                   readOnly = true;
-                  default = args: contractType.mkProviderType (args // { _requests = contract.config.requests; });
+                  default = contractType.mkProviderType;
                 };
               };
               # Provide the asserting default for `instances` via config rather

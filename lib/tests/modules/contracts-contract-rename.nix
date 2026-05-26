@@ -49,7 +49,6 @@ in
 
   # Provider option for the deprecated contract: increments request value by 1.
   options.services.increment.oldName = lib.mkOption {
-    default = oldName.requests;
     type = oldName.mkProviderType {
       fulfill =
         { value }:
@@ -77,6 +76,8 @@ in
       };
       interface = sharedInterface;
     };
+
+    services.increment.oldName = oldName.defaultRequest;
 
     # Consumer uses the old (renamed) contract name.
     contracts.oldName.want.consumer.instance.request.value = 5;
