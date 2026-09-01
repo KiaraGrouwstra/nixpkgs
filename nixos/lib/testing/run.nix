@@ -138,6 +138,31 @@ in
   ];
 
   config = {
+    assertions =
+      let
+        instanceNames = lib.attrNames config.multikernelInstances;
+        collidingNames = lib.intersectLists instanceNames (lib.attrNames config.allMachines);
+        unknownHosts = lib.unique (
+          lib.filter (host: !(config.allMachines ? ${host})) (
+            lib.mapAttrsToList (_: instance: instance.host) config.multikernelInstances
+          )
+        );
+      in
+      lib.mapAttrsToList (name: instance: {
+        assertion = (instance.cpus == null) != (instance.cpuCount == null);
+        message = "multikernelInstances.${name}: set exactly one of `cpus` and `cpuCount`.";
+      }) config.multikernelInstances
+      ++ [
+        {
+          assertion = collidingNames == [ ];
+          message = "The following names are used both in `multikernelInstances` and in `nodes` or `containers`: ${lib.concatStringsSep ", " collidingNames}";
+        }
+        {
+          assertion = unknownHosts == [ ];
+          message = "The following `multikernelInstances` hosts are neither a node nor a container: ${lib.concatStringsSep ", " unknownHosts}";
+        }
+      ];
+
     rawTestDerivation = hostPkgs.stdenv.mkDerivation config.rawTestDerivationArg;
     rawTestDerivationArg =
       finalAttrs:

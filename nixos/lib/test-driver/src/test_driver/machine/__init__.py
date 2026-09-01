@@ -37,6 +37,18 @@ from test_driver.machine.ocr import (
     perform_ocr_variants_on_screenshot,
 )
 from test_driver.machine.qmp import QMPSession
+from test_driver.multikernel import (
+    console_input_fifo,
+    create_instance,
+    exec_instance,
+    instance_console,
+    load_kernel,
+    status_path,
+    stop_instance,
+    wait_for_backdoor,
+    wait_for_console_boot,
+    wait_for_instance,
+)
 
 CHAR_TO_KEY = {
     "A": "shift-a",
@@ -102,8 +114,64 @@ CHAR_TO_KEY = {
 }
 
 
+# How often `KernelMachine` looks for the answer of a command in the console
+# capture of its multikernel instance.
+MKTTY_POLL_INTERVAL = dt.timedelta(milliseconds=200)
+
+# How long `KernelMachine` waits for that answer beyond the timeout that the
+# command itself carries.
+MKTTY_TRANSPORT_SLACK = dt.timedelta(seconds=30)
+
+# How often `KernelMachine` asks whether its instance still runs while it waits
+# for an answer. `succeed` and `fail` carry no timeout, so the wait for an
+# answer is bounded by the life of the instance and by nothing else.
+MKTTY_LIVENESS_INTERVAL = dt.timedelta(seconds=5)
+
+
 def make_command(args: list) -> str:
     return " ".join(map(shlex.quote, (map(str, args))))
+
+
+def backdoor_command(
+    command: str, timeout: dt.timedelta | None = dt.timedelta(minutes=15)
+) -> str:
+    """Wrap a command for execution by a backdoor root shell.
+
+    The wrapped command runs with the shell options that `execute` documents,
+    and prints its output as a single base64 line. A transport therefore only
+    has to find the next newline to get the whole output back.
+
+    The exit status of the command is the first element of `PIPESTATUS`
+    immediately after the wrapped command.
+
+    While `sh` is `bash` on NixOS, this is not the case for every distro.
+    `bash` is called explicitly here to allow for the driver to boot other
+    distros as well.
+    """
+    command = f"set -euo pipefail; {command}"
+
+    timeout_str = ""
+    if timeout is not None:
+        timeout_str = f"timeout {timeout.total_seconds()}"
+
+    return f"{timeout_str} bash -c {shlex.quote(command)} | (base64 -w 0; echo)"
+
+
+# One `threading.RLock` per machine that hosts multikernel instances, by name.
+# Guarded by `_HOST_LOCKS_GUARD`.
+_HOST_LOCKS: dict[str, threading.RLock] = {}
+_HOST_LOCKS_GUARD = threading.Lock()
+
+
+def host_lock(name: str) -> threading.RLock:
+    """Get the lock that serializes the use of a host of multikernel instances.
+
+    A machine has a single command channel. `start_all` starts every machine in
+    a thread of its own, so the commands of two instances of the same host would
+    otherwise interleave on that channel.
+    """
+    with _HOST_LOCKS_GUARD:
+        return _HOST_LOCKS.setdefault(name, threading.RLock())
 
 
 def retry(
@@ -982,18 +1050,7 @@ class QemuMachine(BaseMachine):
     ) -> tuple[int, str]:
         self.connect()
 
-        # Always run command with shell opts
-        command = f"set -euo pipefail; {command}"
-
-        timeout_str = ""
-        if timeout is not None:
-            timeout_str = f"timeout {timeout.total_seconds()}"
-
-        # While sh is bash on NixOS, this is not the case for every distro.
-        # We explicitly call bash here to allow for the driver to boot other distros as well.
-        out_command = (
-            f"{timeout_str} bash -c {shlex.quote(command)} | (base64 -w 0; echo)\n"
-        )
+        out_command = backdoor_command(command, timeout) + "\n"
 
         assert self.shell
         self.shell.send(out_command.encode())
@@ -1916,8 +1973,366 @@ class NspawnMachine(BaseMachine):
             self.process = None
 
 
+class KernelMachine(BaseMachine):
+    """A handle to a multikernel instance, an independent kernel that runs on
+    offlined CPUs of a host machine.
+
+    The driver process can never manage such an instance itself: it runs in the
+    Nix build sandbox, without privileges and without a `/sys` of its own. Every
+    lifecycle step is therefore a shell command on `host`, the machine that runs
+    the multikernel kernel. `host` is another machine of the same test, or the
+    local machine under `driverInteractive`.
+
+    An instance only has a loopback network. There is no route from the driver
+    to the instance, none to its host and none to a sibling instance, so
+    anything that needs an IP path to the instance is unavailable.
+    """
+
+    host: BaseMachine
+    instance_id: int
+    kernel: str
+    initrd: str | None
+    cmdline: str
+    cpus: str | None
+    cpu_count: int | None
+    memory: str
+
+    # Paths on the host, not in the driver.
+    host_dir: str
+    console_path: str
+
+    created: bool
+    booted: bool
+
+    def __init__(
+        self,
+        out_dir: Path,
+        name: str,
+        host: BaseMachine,
+        instance_id: int,
+        kernel: str,
+        tmp_dir: Path,
+        logger: AbstractLogger,
+        initrd: str | None = None,
+        cmdline: str = "",
+        cpus: str | None = None,
+        cpu_count: int | None = 1,
+        memory: str = "1G",
+        callbacks: list[Callable] | None = None,
+        keep_machine_state: bool = False,
+    ) -> None:
+        super().__init__(
+            out_dir=out_dir,
+            name=name,
+            logger=logger,
+            callbacks=callbacks,
+            tmp_dir=tmp_dir,
+            keep_machine_state=keep_machine_state,
+        )
+
+        self.host = host
+        self.instance_id = instance_id
+        self.kernel = kernel
+        self.initrd = initrd
+        self.cmdline = cmdline
+        self.cpus = cpus
+        self.cpu_count = cpu_count
+        self.memory = memory
+
+        self.host_lock = host_lock(host.name)
+        self.host_dir = f"/tmp/multikernel-{self.name}"
+        self.console_path = f"{self.host_dir}/console.log"
+        self.connected = False
+
+        self.created = False
+        self.booted = False
+        # Makes the marker of every command of this instance unique.
+        self.command_counter = 0
+
+    def ssh_backdoor_command(self) -> str:
+        raise MachineError(
+            f"multikernel instance {self.name} has no SSH backdoor: the driver "
+            "sends ssh to a unix socket that it holds, and an instance gives it "
+            "no socket. The console and the vsock transport of the instance both "
+            "end on its multikernel host, the console already carries the "
+            "backdoor shell, and the vsock transport needs a socket option that "
+            "ssh does not set"
+        )
+
+    def is_up(self) -> bool:
+        return self.booted
+
+    def status(self) -> str:
+        """Status the host kernel reports for the instance.
+
+        This is one of the values of `INSTANCE_STATUSES`, or `gone` while the
+        instance does not exist: the status file of an instance is removed with
+        the instance itself, so a missing file is a state of the instance and
+        not an error of this call.
+        """
+        path = shlex.quote(status_path(self.name))
+        _, output = self.host.execute(
+            f"cat {path} 2>/dev/null || echo gone", check_return=False
+        )
+        return output.strip()
+
+    def connect(self) -> None:
+        """Wait until the backdoor of the instance reads its console.
+
+        A console keeps nothing for a reader that is not there yet, so a
+        command written before this returns is lost. This is the counterpart
+        of the handshake that a QEMU machine does on its backdoor socket.
+        """
+        if self.connected:
+            return
+        wait_for_backdoor(self.host, self.instance_id, self.console_path)
+        self.connected = True
+
+    def start(self) -> None:
+        """
+        Create the instance, load its kernel and boot it. This waits for the
+        instance to report the `active` status, which the kernel sets before the
+        userspace of the instance is up.
+        """
+        if self.created:
+            return
+
+        with self.host_lock, self.nested(f"starting multikernel instance {self.name}"):
+            create_instance(
+                self.host,
+                self.name,
+                cpus=self.cpus,
+                cpu_count=self.cpu_count,
+                memory=self.memory,
+            )
+            self.created = True
+            load_kernel(
+                self.host,
+                instance_id=self.instance_id,
+                kernel=self.kernel,
+                initrd=self.initrd,
+                cmdline=self.cmdline,
+            )
+            # Capture the console before the instance boots, so that no boot
+            # output is lost and so that `_execute` has a reader on the TTY.
+            instance_console(self.host, self.instance_id, self.console_path)
+            exec_instance(self.host, self.name)
+            wait_for_instance(self.host, self.name)
+            # `active` says that the host gave the CPUs of the instance to its
+            # kernel, not that the kernel came up. Wait for the console to
+            # carry the boot, so that an instance that dies before its init
+            # reports the boot rather than a timeout of the backdoor.
+            wait_for_console_boot(self.host, self.instance_id, self.console_path)
+            self.booted = True
+
+    def get_console_log(self) -> str:
+        """Get everything the instance printed on its console so far."""
+        with self.host_lock:
+            return self.host.succeed(f"cat {shlex.quote(self.console_path)}")
+
+    def _execute(
+        self,
+        command: str,
+        check_return: bool = True,
+        check_output: bool = True,
+        timeout: dt.timedelta | None = dt.timedelta(minutes=15),
+    ) -> tuple[int, str]:
+        """
+        Run a command through the console of the instance.
+
+        The driver cannot talk to the TTY itself, so both directions go through
+        the host: the command goes into the console FIFO of the instance
+        there, and the answer is read from the console capture that `start`
+        set up. Both ends belong to the one descriptor the capture holds,
+        because an `mktty` binding is a property of a descriptor.
+
+        The instance answers between two markers that are unique per command.
+        A marker only counts when a newline follows it, so the copy of the
+        markers that a console with echo enabled sends back, which is a single
+        line, is never mistaken for an answer.
+        """
+        with self.host_lock:
+            return self._execute_mktty(command, check_return, check_output, timeout)
+
+    def _execute_mktty(
+        self,
+        command: str,
+        check_return: bool,
+        check_output: bool,
+        timeout: dt.timedelta | None,
+    ) -> tuple[int, str]:
+        """Body of `_execute`, run while the lock of the host is held."""
+        self.start()
+        self.connect()
+
+        self.command_counter += 1
+        marker = f"--mktty-{self.name}-{self.command_counter}"
+        begin = f"{marker}-begin--"
+        end = f"{marker}-end--"
+
+        fifo = shlex.quote(console_input_fifo(self.instance_id))
+        log = shlex.quote(self.console_path)
+
+        # Read the capture from where it stands now, so that neither the boot
+        # output nor the answer of an earlier command is searched again.
+        offset = int(self.host.succeed(f"stat -c %s {log}").strip())
+
+        line = (
+            f"printf '%s\\n' {shlex.quote(begin)}; "
+            f"{backdoor_command(command, timeout)}; "
+            f"printf '%s%s\\n' {shlex.quote(end)} \"${{PIPESTATUS[0]}}\""
+        )
+        self.host.succeed(f"printf '%s\\n' {shlex.quote(line)} > {fifo}")
+
+        if not check_output:
+            return (-2, "")
+
+        # The console of an instance carries everything the instance writes:
+        # the error output of the command as well as the messages of its
+        # kernel. Anchor the answer on the end marker alone and read the line
+        # right before it, so that such a line cannot break the frame. `base64`
+        # writes nothing before the command has closed its output, so the
+        # answer is always the last line before the marker.
+        pattern = re.compile(
+            r"(?:^|\n)([A-Za-z0-9+/=]*)\r?\n" + re.escape(end) + r"(\d+)\r?\n"
+        )
+
+        # The wrapped command carries the timeout of the caller, so what is
+        # bounded here is only the transport around it.
+        deadline = (
+            None
+            if timeout is None
+            else time.monotonic()
+            + timeout.total_seconds()
+            + MKTTY_TRANSPORT_SLACK.total_seconds()
+        )
+
+        # An instance that is gone answers nothing, so read its status while
+        # the wait runs. Without this a command that carries no timeout -- what
+        # `succeed` and `fail` send -- waits for an answer that can no longer
+        # come, and the test reports the timeout of the whole run rather than
+        # the instance.
+        next_liveness_check = time.monotonic() + MKTTY_LIVENESS_INTERVAL.total_seconds()
+
+        while True:
+            _, capture = self.host.execute(f"tail -c +{offset + 1} {log}")
+            match = pattern.search(capture)
+            if match is not None:
+                break
+            if deadline is not None and time.monotonic() > deadline:
+                raise MachineError(
+                    f"multikernel instance {self.name} did not answer on "
+                    f"{console_input_fifo(self.instance_id)} for command: "
+                    f"{command}\nits console holds:\n{capture}"
+                )
+            if time.monotonic() > next_liveness_check:
+                status = self.status()
+                if status != "active":
+                    raise MachineError(
+                        f"multikernel instance {self.name} is {status}, so it "
+                        f"cannot answer the command: {command}\n"
+                        f"its console holds:\n{capture}"
+                    )
+                next_liveness_check = (
+                    time.monotonic() + MKTTY_LIVENESS_INTERVAL.total_seconds()
+                )
+            time.sleep(MKTTY_POLL_INTERVAL.total_seconds())
+
+        output = base64.b64decode(match.group(1))
+
+        if not check_return:
+            return (-1, output.decode())
+
+        return (int(match.group(2)), output.decode(errors="replace"))
+
+    def _execute_vsock(
+        self,
+        command: str,
+        check_return: bool = True,
+        check_output: bool = True,
+        timeout: dt.timedelta | None = dt.timedelta(minutes=15),
+    ) -> tuple[int, str]:
+        """
+        Run a command over `AF_VSOCK`, on the context ID of the instance.
+
+        This transport does not exist yet. The multikernel VSOCK transport is
+        not selected automatically: before they connect, both ends must set the
+        socket option `SO_VM_SOCKETS_TRANSPORT` of level `SOL_VSOCK` to
+        `VSOCK_TRANSPORT_MULTIKERNEL`. That makes the transport unusable until
+        the backdoor of the instance sets the option as well, so the console
+        transport of `_execute` stays the one that works for every instance.
+        """
+        raise NotImplementedError(
+            "the multikernel VSOCK transport needs both ends to set "
+            "SO_VM_SOCKETS_TRANSPORT"
+        )
+
+    def copy_from_host(self, source: str, target: str) -> None:
+        """
+        Copy a file from the driver into the instance.
+
+        Unlike `QemuMachine`, this pipes the file over the shell. The
+        `/tmp/shared` directory of the other backends is a mount of a driver
+        directory into a virtual machine, and an instance shares the machine of
+        its host without such a mount.
+        """
+        self.copy_from_host_via_shell(source, target)
+
+    def copy_from_machine(self, source: str, target_dir: str = "") -> None:
+        """
+        Copy a single file from the instance to a path relative to `$out`.
+
+        Like `copy_from_host`, this goes over the shell instead of
+        `/tmp/shared`. Directories are not supported.
+        """
+        src = Path(source)
+        target = self.out_dir / target_dir / src.name
+        target.parent.mkdir(exist_ok=True, parents=True)
+        content = self.succeed(make_command(["base64", "-w", "0", src]))
+        target.write_bytes(base64.b64decode(content))
+
+    def shutdown(self) -> None:
+        """
+        Shut the instance down, waiting for it to stop.
+        """
+        if not self.booted:
+            return
+        with self.host_lock:
+            self.host.succeed(make_command(["kerf", "kill", self.name]))
+            self.wait_for_shutdown()
+
+    def wait_for_shutdown(self) -> None:
+        """
+        Wait for the instance to stop. This does *not* initiate a shutdown;
+        that's usually done via `shutdown()`.
+        """
+        if not self.booted:
+            return
+
+        with (
+            self.host_lock,
+            self.nested("waiting for the multikernel instance to power off"),
+        ):
+            path = shlex.quote(status_path(self.name))
+            self.host.wait_until_succeeds(
+                f'test "$(cat {path} 2>/dev/null || true)" != active'
+            )
+            self.booted = False
+
+    def release(self) -> None:
+        """
+        Stop the instance and give its CPUs and its memory back to the host.
+        """
+        if not self.created:
+            return
+        with self.host_lock:
+            stop_instance(self.host, self.name)
+            self.created = False
+            self.booted = False
+
+
 class MachineDeprecationWrapper:
-    def __init__(self, msg: str, machine: QemuMachine | NspawnMachine):
+    def __init__(self, msg: str, machine: QemuMachine | NspawnMachine | KernelMachine):
         self.msg = msg
         self.machine = machine
 

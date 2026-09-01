@@ -11,7 +11,12 @@ from test_driver.driver import Driver
 from test_driver.logger import AbstractLogger, CompositeLogger
 from typing_extensions import Protocol
 
-from test_driver.machine import BaseMachine, NspawnMachine, QemuMachine
+from test_driver.machine import (
+    BaseMachine,
+    KernelMachine,
+    NspawnMachine,
+    QemuMachine,
+)
 from test_driver.vlan import VLan
 
 
@@ -53,6 +58,7 @@ class AssertionTester(TestCase):
 
 debug: DebugAbstract = DebugNop()
 machines: List[BaseMachine] = []
+machines_kernel: List[KernelMachine] = []
 machines_nspawn: List[NspawnMachine] = []
 machines_qemu: List[QemuMachine] = []
 t = AssertionTester()
@@ -76,6 +82,10 @@ def create_fake_qemu_machine() -> QemuMachine:
 
 def create_fake_nspawn_machine() -> NspawnMachine:
     raise Exception("fake nspawn machine")
+
+
+def create_fake_kernel_machine() -> KernelMachine:
+    raise Exception("fake multikernel machine")
 
 
 def create_fake_vlan() -> VLan:

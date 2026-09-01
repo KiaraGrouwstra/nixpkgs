@@ -127,32 +127,58 @@ using the attributes [`nodeDefaults`](#test-opt-nodeDefaults) and
 
 ### Virtual machines vs. containers {#sec-nixos-test-vms-vs-containers}
 
-QEMU virtual machines and `systemd-nspawn` containers offer different
-trade-offs which make them suitable for different use cases.
+QEMU virtual machines, `systemd-nspawn` containers and multikernel instances
+have different properties. Each kind of machine is suitable for different
+tests.
 
-Some advantages of containers over virtual machines are:
+A multikernel instance is an independent kernel. It runs on CPUs of a host
+machine that the kernel of that host parked. The test driver has no privileges
+in the Nix sandbox, so the host machine does all the work of the instance with
+the `kerf` command.
 
-- Containers share the kernel of the host system; they are
-  significantly faster to start up than virtual machines.
-- Containers are more lightweight in terms of resource usage, which
-  allows running more of them in parallel on a single host.
-- Containers can easily be run in virtualised environments, e.g., CI systems.
-- Containers allow direct bind-mounting of host device nodes, which enables
-  testing of GPU code (CUDA), for example.
+Multikernel support is new. The table shows the properties that are not
+measured yet as predicted.
 
-Some advantages of virtual machines over containers are:
+| Property | QEMU virtual machine | `systemd-nspawn` container | Multikernel instance |
+|---|---|---|---|
+| Kernel | Its own | The kernel of the host | Its own |
+| Start-up time | Slow. The machine starts firmware and then a full system. | Fast. There is no boot. | Predicted: faster than a virtual machine, because there is no firmware. |
+| Machines in parallel on one host | Many | More, because a container is lightweight | As many as the pool of the host has spare CPUs and memory for |
+| Gives up memory that it does not use | Yes. Memory is faulted in when the machine touches it. | Yes. The container uses the memory of the host. | No. A contiguous physical region is reserved in full before the instance starts. |
+| More machines than CPUs | Yes. A virtual CPU is a thread of the host. | Yes | No. An instance gets whole physical CPUs, so four instances need four spare CPUs. |
+| Gives resources back when the machine stops | Yes. The host gets the memory and the threads immediately. | Yes | No. The host gives its CPUs and its memory region to the pool when the pool starts, and an instance that stops returns them to the pool, not to the host. The host gets them back when the pool shrinks, which `multikernel-pool.service` does when it stops. A CPU that an instance stopped on does not carry a new instance immediately, so give each instance a CPU of its own. |
+| Contains a guest that does not stop | Yes. The host can stop the threads of the virtual CPUs. | Yes | In part. An instance keeps to its own CPUs, but the host cannot interrupt a loop in the kernel of the instance. |
+| Contains a guest that writes to memory that is not its own | Yes. Second-level page tables keep the guest in its own memory. | Not applicable. The container uses the kernel of the host. | No. There are no second-level page tables and there is no IOMMU, so a fault in the instance, or a device given to it, can write over the memory of the host with DMA. |
+| Runs in a virtualised environment, for example a CI system | Yes | Yes | In part. A test node can be the host, and nested virtualisation is necessary for this. The driver process cannot be the host, because it has no capabilities and no `/sys` in the Nix sandbox. |
+| Tests kernel features, for example kernel modules | Yes | No | Yes |
+| Bind mounts a device node of the host, for example to test GPU code | No | Yes | No |
+| Network | The networks in `virtualisation.vlans` | The networks in `virtualisation.vlans` | Loopback only. There is no route to the host or to a different instance. |
+| How the driver sends a command | A backdoor shell on a serial port | `nsenter` into the namespaces of the container | The console of the instance. The host opens `/dev/mktty` and writes the id of the instance to the descriptor to select it. |
+| SSH backdoor | Yes | Yes | No. The driver sends `ssh` to a unix socket that it holds. An instance gives the driver no socket, and its vsock transport needs a socket option that `ssh` does not set. |
+| Files from the host | A directory that the host shares with the machine | A directory that the host shares with the machine | Copied through the shell, because a shared directory does not cross a kernel |
+| Graphical applications on X11 | Yes | No | Predicted: no |
+| [`specialisation`](options.html#opt-specialisation) | Yes | No. A specialisation needs SUID/SGID wrappers, which `systemd-nspawn` does not permit in the Nix sandbox. | Predicted: yes |
+| `setuid` binaries | Yes | No | Predicted: yes |
+| systemd namespacing options, for example `ProtectSystem=` or `MountAPIVFS=` | Yes | No | Predicted: yes |
 
-- Virtual machines run a separate kernel, which allows testing kernel features
-  (kernel modules, etc.).
-- Virtual machines support testing graphical applications on X11.
-- Virtual machines allow testing NixOS modules that use systemd's namespacing options (such as `ProtectSystem=` or `MountAPIVFS=`).
-- Virtual machines allow testing [`specialisation`](options.html#opt-specialisation).
-  (Switching to a specialisation requires the creation of SUID/SGID wrappers, which is disallowed in `systemd-nspawn` within the Nix sandbox.)
-- Virtual machines allow the execution of `setuid` binaries.
+Use a `systemd-nspawn` container where a container is sufficient. A multikernel
+instance is a third possibility, not a default. Three properties make it the
+wrong choice for most tests:
 
-Refer to the sections on [QEMU virtual machines](#ssec-nixos-test-qemu-vms)
-and [systemd-nspawn containers](#ssec-nixos-test-nspawn-containers) below
-for more details on configuring each type of machine.
+- An instance is not contained. There are no second-level page tables and there
+  is no IOMMU.
+- An instance gets whole CPUs. It takes each one from the host for as long as
+  it runs.
+- An instance has no network to the host or to a different instance. Thus the
+  nodes of a test that uses an instance cannot send traffic to each other.
+
+A multikernel instance is the correct machine for a test that needs a kernel
+that is fully independent and that does not need traffic between its nodes.
+
+Refer to the sections on [QEMU virtual machines](#ssec-nixos-test-qemu-vms),
+[systemd-nspawn containers](#ssec-nixos-test-nspawn-containers) and
+[multikernel instances](#ssec-nixos-test-multikernel) below for more details on
+configuring each type of machine.
 
 ### Configuring test machines {#sec-nixos-test-machines-config}
 
@@ -203,6 +229,71 @@ Some options are specific to QEMU virtual machines:
 
 For more options, see the module
 [`qemu-vm.nix`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/virtualisation/qemu-vm.nix).
+
+#### Configuring multikernel instances {#ssec-nixos-test-multikernel}
+
+A multikernel instance is not a NixOS configuration, so it does not go in
+[`nodes`](#test-opt-nodes). Declare it in
+[`multikernelInstances`](#test-opt-multikernelInstances), which names the
+machine that hosts it, the kernel and the initrd it boots, and the CPUs and the
+memory it takes:
+
+```nix
+{
+  nodes.host = {
+    boot.kernelPackages = pkgs.linuxPackages_multikernel;
+
+    virtualisation = {
+      cores = 4;
+      memorySize = 8192;
+      multikernel = {
+        enable = true;
+        pool = {
+          cpus = [
+            2
+            3
+          ];
+          memory = "2GB";
+        };
+      };
+    };
+  };
+
+  multikernelInstances.instance = {
+    host = "host";
+    id = 1;
+    cpuCount = 1;
+    memory = "1GB";
+    kernel = "${pkgs.linuxPackages_multikernel.kernel}/bzImage";
+    initrd = "${guestInitrd}/initrd";
+  };
+}
+```
+
+The host boots a kernel that has multikernel support, and it enables
+[`virtualisation.multikernel`](#opt-virtualisation.multikernel.enable). Its pool
+needs a CPU and a part of its memory region for each instance that it hosts.
+
+An instance is a Python variable of the test script, the same as a node. The
+driver sends every command over the console of the instance, so the methods that
+go through a shell work: `succeed`, `fail`, `execute`, `wait_until_succeeds`,
+`wait_for_file`, `wait_for_open_port`, `copy_from_host` and `copy_from_machine`.
+The methods that read a framebuffer or that drive QEMU, such as `screenshot`,
+`send_key` and `block`, are not there, because an instance has no display and no
+hypervisor.
+
+The initrd is the whole root filesystem of the instance: an instance gets a
+kernel, an initrd and a command line and nothing else. It has to start a shell on
+`/dev/mktty0` that writes the line `Spawning backdoor root shell...`,
+because the driver waits for that line before it sends the first command. Refer
+to
+[`nixos/tests/multikernel/kernel-machine.nix`](https://github.com/NixOS/nixpkgs/blob/master/nixos/tests/multikernel/kernel-machine.nix)
+for a small one.
+
+To run an instance that holds a full NixOS system and the store of the host, use
+[`virtualisation.multikernel.instances`](#opt-virtualisation.multikernel.instances)
+on the host instead. The host starts such an instance with systemd, and the
+driver reaches it through the host rather than as a machine of its own.
 
 ## Writing the test script {#ssec-test-script}
 

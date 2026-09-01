@@ -25,6 +25,7 @@ from test_driver.errors import MachineError, RequestedAssertionFailed
 from test_driver.logger import AbstractLogger
 from test_driver.machine import (
     BaseMachine,
+    KernelMachine,
     MachineDeprecationWrapper,
     NspawnMachine,
     QemuMachine,
@@ -39,9 +40,28 @@ class NodeConfiguration(BaseModel):
     start_script: Path
 
 
+class KernelNodeConfiguration(BaseModel):
+    """A multikernel instance, which is booted by one of the other machines."""
+
+    name: str
+    # Name of the machine that runs the multikernel kernel and that therefore
+    # runs every `kerf` command of this instance.
+    host: str
+    instance_id: int
+    # Exactly one of `cpus`, which names physical APIC ids, and `cpu_count`,
+    # which lets `kerf` take CPUs from the pool of the host.
+    cpus: str | None = None
+    cpu_count: int | None = None
+    memory: str
+    kernel: Path
+    initrd: Path | None = None
+    cmdline: str = ""
+
+
 class DriverConfiguration(BaseModel):
     vms: dict[str, NodeConfiguration]
     containers: dict[str, NodeConfiguration]
+    multikernel_instances: dict[str, KernelNodeConfiguration] = {}
     vlans: list[int]
     global_timeout: dt.timedelta
     enable_ssh_backdoor: bool
@@ -144,6 +164,7 @@ class Driver:
     vlans: list[VLan] = []
     machines_qemu: list[QemuMachine] = []
     machines_nspawn: list[NspawnMachine] = []
+    machines_kernel: list[KernelMachine] = []
     polling_conditions: list[PollingCondition]
     race_timer: threading.Timer
     keep_machine_state: bool
@@ -223,7 +244,41 @@ class Driver:
             for name, container_config in self.config.containers.items()
         ]
 
+        self.machines_kernel = [
+            KernelMachine(
+                name=name,
+                host=self.host_machine(name, instance_config.host),
+                instance_id=instance_config.instance_id,
+                cpus=instance_config.cpus,
+                cpu_count=instance_config.cpu_count,
+                memory=instance_config.memory,
+                kernel=instance_config.kernel.as_posix(),
+                initrd=(
+                    instance_config.initrd.as_posix()
+                    if instance_config.initrd is not None
+                    else None
+                ),
+                cmdline=instance_config.cmdline,
+                tmp_dir=tmp_dir,
+                logger=self.logger,
+                keep_machine_state=self.keep_machine_state,
+                callbacks=[self.check_polling_conditions],
+                out_dir=self.out_dir,
+            )
+            for name, instance_config in self.config.multikernel_instances.items()
+        ]
+
         return self
+
+    def host_machine(self, instance: str, host: str) -> QemuMachine | NspawnMachine:
+        """Get the machine that boots a multikernel instance."""
+        for machine in self.machines_qemu + self.machines_nspawn:
+            if machine.name == host:
+                return machine
+        raise MachineError(
+            f"multikernel instance {instance} is hosted by {host}, "
+            "which is not a machine of this test"
+        )
 
     def _init_nspawn_environment(self) -> None:
         assert os.geteuid() == 0, (
@@ -274,16 +329,33 @@ class Driver:
             )  # set up /etc/machine-id
 
     @property
-    def machines(self) -> list[QemuMachine | NspawnMachine]:
-        machines = self.machines_qemu + self.machines_nspawn
+    def machines(self) -> list[QemuMachine | NspawnMachine | KernelMachine]:
+        machines: list[QemuMachine | NspawnMachine | KernelMachine] = (
+            self.machines_qemu + self.machines_nspawn + self.machines_kernel
+        )
         # Sort the machines by name for consistency with `nodesAndContainers` in <nixos/lib/testing/network.nix>.
         machines.sort(key=lambda machine: machine.name)
         return machines
 
+    @property
+    def machines_in_release_order(
+        self,
+    ) -> list[QemuMachine | NspawnMachine | KernelMachine]:
+        """The machines, with every machine before the one that runs it.
+
+        A `KernelMachine` is a kernel instance of its host, and its release
+        gives the CPUs and the memory of the instance back through that host.
+        A host that goes first takes its instances with it and leaves that
+        work to a machine that is no longer there, so the instances go first.
+        """
+        instances = [m for m in self.machines if isinstance(m, KernelMachine)]
+        hosts = [m for m in self.machines if not isinstance(m, KernelMachine)]
+        return instances + hosts
+
     def __exit__(self, *_: Any) -> None:
         with self.logger.nested("cleanup"):
             self.race_timer.cancel()
-            for machine in self.machines:
+            for machine in self.machines_in_release_order:
                 try:
                     machine.release()
                 except Exception as e:
@@ -323,6 +395,7 @@ class Driver:
             machines=self.machines,
             machines_qemu=self.machines_qemu,
             machines_nspawn=self.machines_nspawn,
+            machines_kernel=self.machines_kernel,
             vlans=self.vlans,
             driver=self,
             log=self.logger,
@@ -338,12 +411,14 @@ class Driver:
             BaseMachine=BaseMachine,  # for typing
             QemuMachine=QemuMachine,  # for typing
             NspawnMachine=NspawnMachine,  # for typing
+            KernelMachine=KernelMachine,  # for typing
             t=AssertionTester(),
             debug=self.debug,
             dump_machine_ssh=self.dump_machine_ssh,
         )
         machine_symbols: dict[
-            str, QemuMachine | NspawnMachine | MachineDeprecationWrapper
+            str,
+            QemuMachine | NspawnMachine | KernelMachine | MachineDeprecationWrapper,
         ] = {pythonize_name(m.name): m for m in self.machines}
         # If there's exactly one machine, make it available under the name
         # "machine", even if it's not called that.
@@ -370,15 +445,17 @@ class Driver:
         if not self.config.enable_ssh_backdoor:
             return
 
-        if self.machines:
+        # A multikernel instance only has a loopback network, so no SSH
+        # backdoor reaches it.
+        machines = [m for m in self.machines if not isinstance(m, KernelMachine)]
+
+        if machines:
             print("SSH backdoor enabled, the machines can be accessed like this:")
             print(
                 f"{Style.BRIGHT}Note:{Style.RESET_ALL} this requires {Style.BRIGHT}systemd-ssh-proxy(1){Style.RESET_ALL} to be enabled (default on NixOS 25.05 and newer)."
             )
-            longest_name = len(
-                max((machine.name for machine in self.machines), key=len)
-            )
-            for index, machine in enumerate(self.machines):
+            longest_name = len(max((machine.name for machine in machines), key=len))
+            for index, machine in enumerate(machines):
                 name = machine.name
                 spaces = " " * (longest_name - len(name) + 2)
                 print(
@@ -483,7 +560,7 @@ class Driver:
         # This will be usually running in another thread than
         # the thread actually executing the test script.
         with self.logger.nested("timeout reached; test terminating..."):
-            for machine in self.machines:
+            for machine in self.machines_in_release_order:
                 machine.release()
             # As we cannot `sys.exit` from another thread
             # We can at least force the main thread to get SIGTERM'ed.

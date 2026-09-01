@@ -277,6 +277,9 @@
   "ssec-nixos-test-machines": [
     "index.html#ssec-nixos-test-machines"
   ],
+  "ssec-nixos-test-multikernel": [
+    "index.html#ssec-nixos-test-multikernel"
+  ],
   "ssec-nixos-test-nspawn-containers": [
     "index.html#ssec-nixos-test-nspawn-containers"
   ],
@@ -306,6 +309,33 @@
   ],
   "test-opt-extraBaseModules": [
     "index.html#test-opt-extraBaseModules"
+  ],
+  "test-opt-multikernelInstances": [
+    "index.html#test-opt-multikernelInstances"
+  ],
+  "test-opt-multikernelInstances._name_.cmdline": [
+    "index.html#test-opt-multikernelInstances._name_.cmdline"
+  ],
+  "test-opt-multikernelInstances._name_.cpuCount": [
+    "index.html#test-opt-multikernelInstances._name_.cpuCount"
+  ],
+  "test-opt-multikernelInstances._name_.cpus": [
+    "index.html#test-opt-multikernelInstances._name_.cpus"
+  ],
+  "test-opt-multikernelInstances._name_.host": [
+    "index.html#test-opt-multikernelInstances._name_.host"
+  ],
+  "test-opt-multikernelInstances._name_.id": [
+    "index.html#test-opt-multikernelInstances._name_.id"
+  ],
+  "test-opt-multikernelInstances._name_.initrd": [
+    "index.html#test-opt-multikernelInstances._name_.initrd"
+  ],
+  "test-opt-multikernelInstances._name_.kernel": [
+    "index.html#test-opt-multikernelInstances._name_.kernel"
+  ],
+  "test-opt-multikernelInstances._name_.memory": [
+    "index.html#test-opt-multikernelInstances._name_.memory"
   ],
   "test-opt-nodeDefaults": [
     "index.html#test-opt-nodeDefaults"

@@ -190,6 +190,97 @@ in
       '';
     };
 
+    multikernelInstances = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            host = mkOption {
+              type = types.str;
+              description = ''
+                Name of the [{option}`node`](#test-opt-nodes) or [{option}`container`](#test-opt-containers) that runs the multikernel kernel.
+
+                The test driver has neither the privileges nor the {file}`/sys` it would need to manage an instance itself, so it runs every {command}`kerf` command of the instance on that machine. The machine needs {option}`virtualisation.multikernel.enable`, and a pool that is large enough for every instance it hosts.
+              '';
+            };
+
+            id = mkOption {
+              type = types.ints.between 1 2047;
+              description = ''
+                Numeric identity of the instance. The host selects the console of the instance by writing this id to {file}`/dev/mktty`, and it is the vsock CID the instance answers on. It must be unique across instances.
+              '';
+            };
+
+            cpus = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "132,134";
+              description = ''
+                CPUs to give the instance, as physical APIC ids rather than logical CPU numbers: one id such as `132`, a range such as `132-135`, or a list such as `132,134`. They come from the pool of the host, which the kernel of the host parks when it makes the pool.
+
+                Set exactly one of {option}`cpus` and {option}`cpuCount`.
+              '';
+            };
+
+            cpuCount = mkOption {
+              type = types.nullOr types.ints.positive;
+              default = 1;
+              description = ''
+                Number of CPUs to give the instance, letting {command}`kerf` take them from the pool of the host. A test that does not care which CPUs it gets needs nothing else.
+
+                Set exactly one of {option}`cpus` and {option}`cpuCount`.
+              '';
+            };
+
+            memory = mkOption {
+              # `kerf` takes a number of bytes, or a number with a `KB`, `MB`,
+              # `GB` or `TB` suffix. It rejects the bare `1G` form, and it does
+              # so only when the instance starts, which is after the host has
+              # booted. Reject it here instead.
+              type = types.strMatching "[0-9]+(\\.[0-9]+)?([KkMmGgTt][Bb])?";
+              default = "1GB";
+              example = "2GB";
+              description = ''
+                Memory to give the instance, as a size {command}`kerf` accepts: `2GB`, `2048MB`, or a number of bytes. This is a contiguous physical region, reserved in full when the instance starts.
+              '';
+            };
+
+            kernel = mkOption {
+              type = types.path;
+              description = ''
+                Kernel image the instance boots. It needs the same multikernel support the host has.
+              '';
+            };
+
+            initrd = mkOption {
+              type = types.nullOr types.path;
+              default = null;
+              description = "Initrd the instance boots with.";
+            };
+
+            cmdline = mkOption {
+              type = types.separatedString " ";
+              default = "console=mktty0";
+              description = ''
+                Kernel command line of the instance.
+
+                Keep `console=mktty0` in it: the driver talks to the instance over that console, because an instance only has a loopback network.
+              '';
+            };
+          };
+        }
+      );
+      default = { };
+      description = ''
+        An attribute set of multikernel instances that can be started during a test.
+
+        An instance is an independent kernel that runs on parked CPUs of one of the other machines. It is not a NixOS configuration: the test names a kernel image and an initrd to boot, and the [{option}`host`](#test-opt-multikernelInstances) machine boots it with {command}`kerf`.
+
+        **Lifecycle:** the test driver makes, boots and removes these instances. This is not the same lifecycle as [{option}`virtualisation.multikernel.instances`](#opt-virtualisation.multikernel.instances), which systemd starts on the host and which {command}`switch-to-configuration` keeps.
+
+        **Name collisions:** a host must not declare {option}`virtualisation.multikernel.instances` with the name of one of its instances here. Both names go to the same {command}`kerf` pool, so the {command}`kerf create` of the driver fails against the unit of the host.
+      '';
+    };
+
     allMachines = mkOption {
       readOnly = true;
       internal = true;

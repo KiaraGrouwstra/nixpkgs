@@ -24,6 +24,51 @@ let
       }
     );
   };
+  multikernelInstanceConfigurationAttrs = lib.mkOption {
+    internal = true;
+    type = types.attrsOf (
+      types.submodule {
+        options = {
+          name = lib.mkOption {
+            internal = true;
+            type = types.str;
+          };
+          host = lib.mkOption {
+            internal = true;
+            type = types.str;
+          };
+          instance_id = lib.mkOption {
+            internal = true;
+            type = types.ints.unsigned;
+          };
+          cpus = lib.mkOption {
+            internal = true;
+            type = types.nullOr types.str;
+          };
+          cpu_count = lib.mkOption {
+            internal = true;
+            type = types.nullOr types.ints.positive;
+          };
+          memory = lib.mkOption {
+            internal = true;
+            type = types.str;
+          };
+          kernel = lib.mkOption {
+            internal = true;
+            type = types.path;
+          };
+          initrd = lib.mkOption {
+            internal = true;
+            type = types.nullOr types.path;
+          };
+          cmdline = lib.mkOption {
+            internal = true;
+            type = types.str;
+          };
+        };
+      }
+    );
+  };
 in
 {
   options = {
@@ -34,6 +79,7 @@ in
         options = {
           vms = nodeConfigurationAttrs;
           containers = nodeConfigurationAttrs;
+          multikernel_instances = multikernelInstanceConfigurationAttrs;
           vlans = lib.mkOption {
             internal = true;
             type = types.listOf types.ints.unsigned;
@@ -69,6 +115,19 @@ in
         inherit name;
         start_script = lib.getExe value.system.build.nspawn;
       }) config.containers;
+      multikernel_instances = lib.mapAttrs (name: value: {
+        inherit name;
+        inherit (value)
+          host
+          cpus
+          memory
+          kernel
+          initrd
+          cmdline
+          ;
+        instance_id = value.id;
+        cpu_count = value.cpuCount;
+      }) config.multikernelInstances;
       vlans = lib.unique (
         lib.concatMap (
           m: (m.virtualisation.vlans ++ (lib.mapAttrsToList (_: v: v.vlan) m.virtualisation.interfaces))

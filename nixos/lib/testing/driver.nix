@@ -36,6 +36,7 @@ let
 
       vmMachineNames = lib.attrNames config.driverConfiguration.vms;
       containerMachineNames = lib.attrNames config.driverConfiguration.containers;
+      multikernelInstanceNames = lib.attrNames config.driverConfiguration.multikernel_instances;
 
       theOnlyMachine =
         let
@@ -50,10 +51,13 @@ let
       containerMachineTypeHints = map (
         name: "${pythonizeName name} = create_fake_nspawn_machine()"
       ) containerMachineNames;
+      multikernelInstanceTypeHints = map (
+        name: "${pythonizeName name} = create_fake_kernel_machine()"
+      ) multikernelInstanceNames;
       vlanTypeHints = map (i: "vlan${toString i} = create_fake_vlan()") config.driverConfiguration.vlans;
     in
     lib.strings.concatStringsSep "\n" (
-      vlanTypeHints ++ vmMachineTypeHints ++ containerMachineTypeHints
+      vlanTypeHints ++ vmMachineTypeHints ++ containerMachineTypeHints ++ multikernelInstanceTypeHints
     );
 
   withChecks = lib.warnIf config.skipLint "Linting is disabled";
