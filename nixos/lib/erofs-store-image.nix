@@ -1,6 +1,6 @@
 # Shell-script fragment that packs a Nix store closure into a read-only erofs
-# image, built on the host when the VM starts. Shared by the VM backends
-# `qemu-vm.nix` and `vz-vm.nix`
+# image. `qemu-vm.nix` and `vz-vm.nix` run it on the host when the machine
+# starts. `multikernel.nix` runs it in a derivation.
 {
   hostPkgs,
   # path to a file listing the store paths to pack, one per line
@@ -9,7 +9,15 @@
   label,
   # shell word the image is written to
   destination,
+  # block size in bytes, or null for the mkfs.erofs default. DAX needs it to
+  # match the page size.
+  blockSize ? null,
 }:
+# The flag carries its own line break, so that the script is unchanged when
+# `blockSize` is null.
+let
+  blockSizeFlag = if blockSize == null then "" else "-b ${toString blockSize} \\\n      ";
+in
 ''
   ${hostPkgs.gnutar}/bin/tar --create \
     --absolute-names \
@@ -25,6 +33,6 @@
       -U eb176051-bd15-49b7-9e6b-462e0b467019 \
       -T 0 \
       --hard-dereference \
-      --tar=f \
+      ${blockSizeFlag}--tar=f \
       ${destination}
 ''
