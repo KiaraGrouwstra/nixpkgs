@@ -1118,6 +1118,13 @@ in
   mpd = runTest ./mpd.nix;
   mpv = runTest ./mpv.nix;
   mtp = runTest ./mtp.nix;
+  multikernel = {
+    kernel-machine = runTest ./multikernel/kernel-machine.nix;
+    nixos-producer = runTest ./multikernel/nixos-producer.nix;
+    pool-teardown = runTest ./multikernel/pool-teardown.nix;
+    spike = runTest ./multikernel/spike.nix;
+    store = runTest ./multikernel/store.nix;
+  };
   mumble = runTest ./mumble.nix;
   munge = runTest ./munge.nix;
   munin = runTest ./munin.nix;
