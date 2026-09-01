@@ -7751,6 +7751,10 @@ with pkgs;
   linuxPackages_zen = linuxKernel.packages.linux_zen;
   linux_zen = linuxPackages_zen.kernel;
 
+  # multikernel
+  linuxPackages_multikernel = linuxKernel.packages.linux_multikernel;
+  linux_multikernel = linuxPackages_multikernel.kernel;
+
   # XanMod kernel
   linuxPackages_xanmod = linuxKernel.packages.linux_xanmod;
   linux_xanmod = linuxKernel.kernels.linux_xanmod;

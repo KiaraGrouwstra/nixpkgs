@@ -1,0 +1,66 @@
+fs/dax: get the folio of an entry only after the entry is known to have one
+
+`dax_associate_entry`, `dax_disassociate_entry` and `dax_busy_page` each
+compute `dax_to_folio(entry)` in the declaration, one statement before the
+test that returns early when the entry is a zero or an empty entry. An empty
+entry holds no pfn, so `dax_to_folio` reads `vmemmap[0]`.
+
+On a machine whose memory map starts at address 0 this reads a `struct page`
+that exists, the value is discarded, and nothing shows. On a machine whose
+lowest present section is above 0 there is no `struct page` for pfn 0 and the
+read is a fault. A multikernel instance is such a machine: it gets one high
+region of system RAM, and `grab_mapping_entry` gives the first fault on a file
+an empty entry, so every first DAX fault in an instance ends in:
+
+  BUG: unable to handle page fault for address: ffffea0000000008
+  RIP: 0010:dax_to_folio+0x14/0x60
+   dax_insert_entry+0xb2/0x3c0
+   dax_fault_iter+0x200/0x600
+   dax_iomap_pte_fault+0x193/0x3d0
+
+Move the call after the early return. The other two callers of `dax_to_folio`
+in this file already only run for an entry that holds a pfn.
+
+Not yet sent upstream.
+
+--- a/fs/dax.c
++++ b/fs/dax.c
+@@ -443,11 +443,12 @@
+ 				unsigned long address, bool shared)
+ {
+ 	unsigned long size = dax_entry_size(entry), index;
+-	struct folio *folio = dax_to_folio(entry);
++	struct folio *folio;
+ 
+ 	if (dax_is_zero_entry(entry) || dax_is_empty_entry(entry))
+ 		return;
+ 
++	folio = dax_to_folio(entry);
+ 	index = linear_page_index(vma, address & ~(size - 1));
+ 	if (shared && (folio->mapping || dax_folio_is_shared(folio))) {
+ 		if (folio->mapping)
+@@ -468,21 +469,20 @@
+ static void dax_disassociate_entry(void *entry, struct address_space *mapping,
+ 				bool trunc)
+ {
+-	struct folio *folio = dax_to_folio(entry);
+-
+ 	if (dax_is_zero_entry(entry) || dax_is_empty_entry(entry))
+ 		return;
+ 
+-	dax_folio_put(folio);
++	dax_folio_put(dax_to_folio(entry));
+ }
+ 
+ static struct page *dax_busy_page(void *entry)
+ {
+-	struct folio *folio = dax_to_folio(entry);
++	struct folio *folio;
+ 
+ 	if (dax_is_zero_entry(entry) || dax_is_empty_entry(entry))
+ 		return NULL;
+ 
++	folio = dax_to_folio(entry);
+ 	if (folio_ref_count(folio) - folio_mapcount(folio))
+ 		return &folio->page;
+ 	else

@@ -134,6 +134,13 @@ in
           ];
         };
 
+        linux_multikernel = callPackage ../os-specific/linux/kernel/multikernel-kernels.nix {
+          kernelPatches = [
+            kernelPatches.bridge_stp_helper
+            kernelPatches.request_key_helper
+          ];
+        };
+
         # This contains the variants of the XanMod kernel
         xanmodKernels = callPackage ../os-specific/linux/kernel/xanmod-kernels.nix;
 
@@ -697,6 +704,7 @@ in
       linux_testing = packagesFor kernels.linux_testing;
 
       linux_zen = recurseIntoAttrs (packagesFor kernels.linux_zen);
+      linux_multikernel = recurseIntoAttrs (packagesFor kernels.linux_multikernel);
       linux_xanmod = recurseIntoAttrs (packagesFor kernels.linux_xanmod);
       linux_xanmod_stable = recurseIntoAttrs (packagesFor kernels.linux_xanmod_stable);
       linux_xanmod_latest = recurseIntoAttrs (packagesFor kernels.linux_xanmod_latest);
