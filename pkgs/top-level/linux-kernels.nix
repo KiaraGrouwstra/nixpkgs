@@ -394,6 +394,8 @@ in
 
         liquidtux = callPackage ../os-specific/linux/liquidtux { };
 
+        lazy-cma = callPackage ../os-specific/linux/lazy-cma { };
+
         lkrg = callPackage ../os-specific/linux/lkrg { };
 
         v4l2loopback = callPackage ../os-specific/linux/v4l2loopback { };
