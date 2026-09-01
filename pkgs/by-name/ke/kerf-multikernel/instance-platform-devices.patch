@@ -1,0 +1,48 @@
+--- a/src/kerf/dtc/overlay.py
++++ b/src/kerf/dtc/overlay.py
+@@ -327,6 +327,19 @@
+                     fdt_sw.property_u32("shim-data-pages", instance.resources.uring_shim_pages)
+                 fdt_sw.end_node()
+ 
++            # A platform device has no PCI address, so "device-add" cannot
++            # name it. The kernel takes such a device from a "device-names"
++            # stringlist on the resources node and resolves each name against
++            # the device pool of the baseline.
++            platform_devices = [
++                d for d in instance.resources.devices if d not in (pci_ids or {})
++            ]
++            if platform_devices:
++                fdt_sw.property(
++                    "device-names",
++                    b"\0".join(d.encode("utf-8") for d in platform_devices) + b"\0",
++                )
++
+             fdt_sw.end_node()  # End resources
+ 
+             # Add options node if options exist
+@@ -346,16 +359,18 @@
+             fdt_sw.end_node()  # End fragment
+             fragment_id += 1
+ 
+-            # Devices join the instance the same way "kerf update" hands them
+-            # over, by PCI address against the live pool: the kernel resolves
+-            # device-names against its baseline snapshot, which never learns
+-            # of devices pooled after init.
+-            if instance.resources.devices:
++            # A PCI device joins the instance the same way "kerf update"
++            # hands it over, by PCI address against the live pool. This is
++            # the only path for a device that the baseline does not hold.
++            pci_devices = [
++                (pci_ids or {})[d] for d in instance.resources.devices
++                if d in (pci_ids or {})
++            ]
++            if pci_devices:
+                 fdt_sw.begin_node(f"fragment@{fragment_id:x}")
+                 fdt_sw.property_string("target-path", f"{self.INSTANCES_PATH}/{name}")
+                 fdt_sw.begin_node("__overlay__")
+-                self._device_op(fdt_sw, "device-add",
+-                                [(pci_ids or {}).get(d, d) for d in instance.resources.devices])
++                self._device_op(fdt_sw, "device-add", pci_devices)
+                 fdt_sw.end_node()
+                 fdt_sw.end_node()
+                 fragment_id += 1
