@@ -130,6 +130,10 @@ let
     MemoryDenyWriteExecute = lib.mkIf (!profile.writableExecutableMemory) (lib.mkDefault true);
     NoNewPrivileges = lib.mkIf (!profile.privilegedPrograms) (lib.mkDefault true);
     RestrictSUIDSGID = lib.mkIf (!profile.setuidFiles) (lib.mkDefault true);
+    RestrictNamespaces = lib.mkDefault (
+      if namespaceTypes == [ ] then true else lib.concatStringsSep " " namespaceTypes
+    );
+    ProtectHostname = lib.mkIf (caps != null && lacks "CAP_SYS_ADMIN") (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
@@ -137,6 +141,8 @@ let
     lib.attrNames (lib.filterAttrs (_: v: v == true) profile.addressFamilies)
     ++ lib.optional config.notificationProtocol.systemd "AF_UNIX"
   );
+  # The names of the namespace types that are `true`.
+  namespaceTypes = lib.attrNames (lib.filterAttrs (_: v: v) profile.namespaces);
 
 in
 {

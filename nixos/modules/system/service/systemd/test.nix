@@ -146,6 +146,11 @@ let
           security.profile = {
             home = "write";
             sharedTmp = true;
+            namespaces = {
+              net = true;
+              user = true;
+              pid = false;
+            };
             privilegedPrograms = true;
             setuidFiles = true;
             writableExecutableMemory = true;
@@ -155,6 +160,7 @@ let
             };
           };
           security.capabilities.CAP_SYS_TIME = true;
+          security.capabilities.CAP_SYS_ADMIN = true;
           notificationProtocol.systemd = true;
           systemd.service.serviceConfig.ProtectSystem = "full";
         };
@@ -228,7 +234,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -272,6 +278,8 @@ runCommand "test-modular-service-systemd-units"
 
       # Empty profile
       unit=${toplevel}/etc/systemd/system/profile-none.service
+      grep -qx 'RestrictNamespaces=true' $unit
+      absent ProtectHostname $unit
       grep -qx 'NoNewPrivileges=true' $unit
       grep -qx 'RestrictSUIDSGID=true' $unit
       grep -qx 'MemoryDenyWriteExecute=true' $unit
@@ -291,6 +299,8 @@ runCommand "test-modular-service-systemd-units"
 
       # Some access
       unit=${toplevel}/etc/systemd/system/profile-some.service
+      grep -qx 'RestrictNamespaces=true' $unit
+      grep -qx 'ProtectHostname=true' $unit
       grep -qx 'ProtectSystem=strict' $unit
       grep -qx 'ReadWritePaths=/var/cache/example' $unit
       grep -qx 'ProtectHome=read-only' $unit
@@ -305,6 +315,8 @@ runCommand "test-modular-service-systemd-units"
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
+      grep -qx 'RestrictNamespaces=net user' $unit
+      absent ProtectHostname $unit
       absent NoNewPrivileges $unit
       absent RestrictSUIDSGID $unit
       absent MemoryDenyWriteExecute $unit
