@@ -135,6 +135,7 @@ let
           writablePaths = [ "/var/cache/example" ];
           home = "read";
           addressFamilies.AF_NETLINK = true;
+          kernelTunables = true;
           devices = {
             "/dev/net/tun" = "rw";
             "/dev/kmsg" = "r";
@@ -146,6 +147,10 @@ let
           security.profile = {
             home = "write";
             sharedTmp = true;
+            otherProcesses = true;
+            systemInformation = true;
+            kernelTunables = true;
+            controlGroups = true;
             otherSystemCalls = true;
             otherArchitectures = true;
             namespaces = {
@@ -236,7 +241,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -280,6 +285,10 @@ runCommand "test-modular-service-systemd-units"
 
       # Empty profile
       unit=${toplevel}/etc/systemd/system/profile-none.service
+      grep -qx 'ProtectProc=invisible' $unit
+      grep -qx 'ProcSubset=pid' $unit
+      grep -qx 'ProtectKernelTunables=true' $unit
+      grep -qx 'ProtectControlGroups=true' $unit
       [[ "$(grep '^SystemCallFilter=' $unit)" == 'SystemCallFilter=@system-service' ]]
       grep -qx 'SystemCallArchitectures=native' $unit
       grep -qx 'LockPersonality=true' $unit
@@ -304,6 +313,11 @@ runCommand "test-modular-service-systemd-units"
 
       # Some access
       unit=${toplevel}/etc/systemd/system/profile-some.service
+      # `ProcSubset` would hide `/proc/sys`
+      grep -qx 'ProtectProc=invisible' $unit
+      absent ProcSubset $unit
+      absent ProtectKernelTunables $unit
+      grep -qx 'ProtectControlGroups=true' $unit
       [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
         'SystemCallFilter=@system-service' \
         'SystemCallFilter=~@raw-io:EPERM' \
@@ -325,6 +339,9 @@ runCommand "test-modular-service-systemd-units"
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
+      for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups; do
+        absent "$key" $unit
+      done
       [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
         'SystemCallFilter=~@raw-io:EPERM' \
         'SystemCallFilter=~@reboot:EPERM')" ]]
