@@ -153,6 +153,23 @@ in
   };
 
   config = {
+    security.capabilities.CAP_NET_BIND_SERVICE = true;
+    security.profile = {
+      addressFamilies = {
+        AF_INET = true;
+        AF_INET6 = true;
+        AF_UNIX = true;
+      };
+      # A socket that `listen` makes needs a writable directory.
+      writablePaths = lib.optional (lib.hasPrefix "unix:" cfg.listen) (
+        dirOf (lib.removePrefix "unix:" cfg.listen)
+      );
+      # Clients connect to a socket that `listen` makes.
+      sharedFiles = lib.hasPrefix "unix:" cfg.listen;
+      # Go raises the limit of open files when it starts.
+      resourceControl = true;
+    };
+
     assertions = [
       {
         message = ''
@@ -229,7 +246,6 @@ in
         wantedBy = [ "multi-user.target" ];
         serviceConfig = {
           Restart = "always";
-          AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
           DynamicUser = true;
           LoadCredential =
             optional (cfg.keystore != null) "keystore:${cfg.keystore}"
