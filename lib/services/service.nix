@@ -256,6 +256,33 @@ in
                 `AF_INET6` are not `true`.
               '';
             };
+            devices = mkOption {
+              type = types.attrsOf (
+                types.enum [
+                  "r"
+                  "w"
+                  "rw"
+                ]
+              );
+              default = { };
+              example = {
+                "/dev/net/tun" = "rw";
+              };
+              description = ''
+                The device files that the process opens, with the access: `"r"`
+                to read, `"w"` to write, or `"rw"` to read and write.
+                The process can always use the pseudo devices, for example
+                `/dev/null`, `/dev/zero` and `/dev/urandom`.
+
+                The systemd backend sets `PrivateDevices` when this is empty.
+                Otherwise it sets `DevicePolicy` to `"closed"` and adds an
+                entry to `DeviceAllow` for each device.
+
+                The systemd backend sets `ProtectClock` when
+                {option}`security.capabilities` is set and
+                `CAP_SYS_TIME` is not `true`.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;

@@ -135,7 +135,12 @@ let
           writablePaths = [ "/var/cache/example" ];
           home = "read";
           addressFamilies.AF_NETLINK = true;
+          devices = {
+            "/dev/net/tun" = "rw";
+            "/dev/kmsg" = "r";
+          };
         };
+        security.capabilities = { };
         services.open = {
           process.argv = [ hello' ];
           security.profile = {
@@ -146,6 +151,7 @@ let
               AF_PACKET = false;
             };
           };
+          security.capabilities.CAP_SYS_TIME = true;
           notificationProtocol.systemd = true;
           systemd.service.serviceConfig.ProtectSystem = "full";
         };
@@ -219,7 +225,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -270,6 +276,10 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'RestrictAddressFamilies=none' $unit
       grep -qx 'PrivateNetwork=true' $unit
       grep -qx 'IPAddressDeny=any' $unit
+      grep -qx 'PrivateDevices=true' $unit
+      absent DeviceAllow $unit
+      # Unknown capabilities: no `ProtectClock`
+      absent ProtectClock $unit
       # The profile does not derive capability settings
       absent CapabilityBoundingSet $unit
 
@@ -282,6 +292,10 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'RestrictAddressFamilies=AF_NETLINK' $unit
       absent PrivateNetwork $unit
       grep -qx 'IPAddressDeny=any' $unit
+      absent PrivateDevices $unit
+      grep -qx 'DevicePolicy=closed' $unit
+      [[ "$(grep '^DeviceAllow=' $unit)" == "$(printf '%s\n' 'DeviceAllow=/dev/kmsg r' 'DeviceAllow=/dev/net/tun rw')" ]]
+      grep -qx 'ProtectClock=true' $unit
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
@@ -292,6 +306,7 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'RestrictAddressFamilies=AF_INET6 AF_UNIX' $unit
       absent PrivateNetwork $unit
       absent IPAddressDeny $unit
+      absent ProtectClock $unit
 
       [[ ! -e ${toplevel}/etc/systemd/system/foo.socket ]]
       [[ ! -e ${toplevel}/etc/systemd/system/bar.socket ]]

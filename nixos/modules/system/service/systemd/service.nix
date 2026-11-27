@@ -79,7 +79,8 @@ let
     ProtectKernelModules = lib.mkIf (lacks "CAP_SYS_MODULE") (lib.mkDefault true);
     ProtectKernelLogs = lib.mkIf (lacks "CAP_SYSLOG") (lib.mkDefault true);
     # Not `ProtectClock`: it adds `DeviceAllow=`, so the process cannot open
-    # other devices, for example `/dev/net/tun`.
+    # other devices, for example `/dev/net/tun`. The profile settings set it,
+    # because `security.profile.devices` gives the devices.
     # Not `PrivateDevices`: it also hides `/dev`.
     # Normal priority and `mkAfter`: a `SystemCallFilter` from the service
     # does not remove these entries, and an allow list from the service
@@ -117,6 +118,12 @@ let
       if families == [ ] then "none" else lib.concatStringsSep " " families
     );
     PrivateNetwork = lib.mkIf (lib.remove "AF_UNIX" families == [ ]) (lib.mkDefault true);
+    PrivateDevices = lib.mkIf (profile.devices == { }) (lib.mkDefault true);
+    DevicePolicy = lib.mkIf (profile.devices != { }) (lib.mkDefault "closed");
+    DeviceAllow = lib.mkIf (profile.devices != { }) (
+      lib.mkDefault (lib.mapAttrsToList (path: access: "${path} ${access}") profile.devices)
+    );
+    ProtectClock = lib.mkIf (caps != null && lacks "CAP_SYS_TIME") (lib.mkDefault true);
     IPAddressDeny = lib.mkIf (!lib.elem "AF_INET" families && !lib.elem "AF_INET6" families) (
       lib.mkDefault "any"
     );
