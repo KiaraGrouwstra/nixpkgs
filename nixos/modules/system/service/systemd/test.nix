@@ -124,6 +124,27 @@ let
         };
       };
 
+      # Test the settings derived from `security.profile`
+      system.services.profile-none = {
+        process.argv = [ hello' ];
+        security.profile = { };
+      };
+      system.services.profile-some = {
+        process.argv = [ hello' ];
+        security.profile = {
+          writablePaths = [ "/var/cache/example" ];
+          home = "read";
+        };
+        services.open = {
+          process.argv = [ hello' ];
+          security.profile = {
+            home = "write";
+            sharedTmp = true;
+          };
+          systemd.service.serviceConfig.ProtectSystem = "full";
+        };
+      };
+
       # irrelevant stuff
       system.stateVersion = "25.05";
       fileSystems."/" = {
@@ -191,6 +212,10 @@ runCommand "test-modular-service-systemd-units"
       for key in CapabilityBoundingSet AmbientCapabilities ProtectKernelModules ProtectKernelLogs SystemCallFilter PrivateUsers; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
+      # Unknown profile: no derived settings
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp; do
+        absent "$key" ${toplevel}/etc/systemd/system/foo.service
+      done
 
       # No capabilities
       unit=${toplevel}/etc/systemd/system/caps-none.service
@@ -229,6 +254,29 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'PrivateUsers=false' $unit
       [[ "$(grep '^SystemCallFilter=' $unit | head -1)" == 'SystemCallFilter=@system-service' ]]
       [[ $(grep -c '^SystemCallFilter=' $unit) == 4 ]]
+
+      # Empty profile
+      unit=${toplevel}/etc/systemd/system/profile-none.service
+      grep -qx 'ProtectSystem=strict' $unit
+      grep -qx 'ProtectHome=true' $unit
+      grep -qx 'PrivateTmp=true' $unit
+      absent ReadWritePaths $unit
+      # The profile does not derive capability settings
+      absent CapabilityBoundingSet $unit
+
+      # Some access
+      unit=${toplevel}/etc/systemd/system/profile-some.service
+      grep -qx 'ProtectSystem=strict' $unit
+      grep -qx 'ReadWritePaths=/var/cache/example' $unit
+      grep -qx 'ProtectHome=read-only' $unit
+      grep -qx 'PrivateTmp=true' $unit
+
+      # Write access to the home and shared temporary directories; overrides
+      unit=${toplevel}/etc/systemd/system/profile-some-open.service
+      grep -qx 'ProtectSystem=full' $unit
+      [[ "$(grep '^ReadWritePaths=' $unit)" == "$(printf 'ReadWritePaths=%s\n' -/home -/root -/run/user /tmp /var/tmp)" ]]
+      absent ProtectHome $unit
+      absent PrivateTmp $unit
 
       [[ ! -e ${toplevel}/etc/systemd/system/foo.socket ]]
       [[ ! -e ${toplevel}/etc/systemd/system/bar.socket ]]
