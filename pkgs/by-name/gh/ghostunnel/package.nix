@@ -38,7 +38,7 @@ buildGo127Module (finalAttrs: {
     systemd-security = testers.systemdSecurity {
       unit =
         nixosTests.ghostunnel-modular.nodes.service.systemd.units."ghostunnel-plain-old.service".unit;
-      maxExposure = 8.3;
+      maxExposure = 5.0;
     };
   };
 
