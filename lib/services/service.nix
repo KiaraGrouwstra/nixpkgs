@@ -162,6 +162,88 @@ in
           get access to files.
       '';
     };
+    security.profile = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            writablePaths = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "/var/cache/example" ];
+              description = ''
+                The paths that the process writes to.
+                The process can read the other paths of the file system, but
+                cannot write to them.
+
+                The directories that the service manager makes for the
+                service, for example its state directory, do not need to be
+                in this list.
+                Each path must exist when the service starts.
+
+                The systemd backend sets `ProtectSystem` to `"strict"` and
+                `ReadWritePaths` to these paths.
+              '';
+            };
+            home = mkOption {
+              type = types.enum [
+                "none"
+                "read"
+                "write"
+              ];
+              default = "none";
+              description = ''
+                The access of the process to the home directories of users
+                (`/home`, `/root` and `/run/user`).
+
+                - `"none"`: the process cannot access them.
+                - `"read"`: the process can read them.
+                - `"write"`: the process can read and write them.
+
+                The systemd backend sets `ProtectHome` to `true` for `"none"`
+                and to `"read-only"` for `"read"`.
+                For `"write"`, it adds the home directories to
+                `ReadWritePaths`.
+              '';
+            };
+            sharedTmp = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process uses the `/tmp` and `/var/tmp` of the
+                system, for example to share files with other processes.
+                When `false`, the process gets its own empty `/tmp` and
+                `/var/tmp`.
+
+                The systemd backend sets `PrivateTmp` when this is `false`, and
+                adds `/tmp` and `/var/tmp` to `ReadWritePaths` when this is
+                `true`.
+              '';
+            };
+          };
+        }
+      );
+      default = null;
+      example = lib.literalExpression ''
+        {
+          writablePaths = [ "/var/cache/example" ];
+        }
+      '';
+      description = ''
+        The resources and kernel functions that the process uses.
+
+        - `null` (the default): they are not known.
+          The service manager does not derive settings from this option.
+        - An attribute set: the process uses only the resources and functions
+          that the attribute set gives.
+          Each option has a default that gives no access, so `{ }` means that
+          the process uses none of them.
+
+        A service manager can use this value to sandbox the process.
+        The description of each option gives the settings that the systemd
+        backend derives, at a priority that a definition in
+        `systemd.service.serviceConfig` overrides.
+      '';
+    };
     process = {
       argv = mkOption {
         type = types.listOf pathOrStr;

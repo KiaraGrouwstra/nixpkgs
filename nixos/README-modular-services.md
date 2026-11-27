@@ -34,6 +34,7 @@ When reviewing a modular service, you should check the following. Details and ra
 - [ ] Systemd-specific definitions are behind `optionalAttrs (options ? systemd)` to promote portability.
 - [ ] `_class = "service"`
 - [ ] Sets `security.capabilities` when the capabilities of the process are known, instead of systemd capability and sandbox settings that the systemd backend derives from it.
+- [ ] Sets `security.profile` when the resources that the process uses are known, instead of systemd sandbox settings that the systemd backend derives from it.
 - [ ] Modular services provided through `passthru.services` must override the default of the package option using `finalAttrs.finalPackage`
 - [ ] Is the modular services infrastructure sufficient for this service? If one or more features are not covered, comment in https://github.com/NixOS/nixpkgs/issues/428084
 - [ ] Has been added to `nixos/modules/misc/documentation/modular-services.nix`
@@ -111,3 +112,13 @@ Keep the default `null` when you do not know which capabilities the process need
 The systemd backend then derives `CapabilityBoundingSet`, `AmbientCapabilities` and some sandbox settings.
 Do not set these settings in `systemd.service.serviceConfig` too, unless the service needs a different value.
 The option description gives the derived settings.
+
+### `security.profile`
+
+Set [`security.profile`](https://nixos.org/manual/nixos/unstable/#service-opt-security.profile) in the portable part of the module, outside `optionalAttrs (options ? systemd)`.
+Each of its options has a default that gives no access, so set only the options for the resources that the process uses.
+Keep the default `null` when you do not know which resources the process uses.
+
+The systemd backend then derives sandbox settings, for example `ProtectSystem`.
+Do not set these settings in `systemd.service.serviceConfig` too, unless the service needs a different value.
+The description of each option gives the derived settings.
