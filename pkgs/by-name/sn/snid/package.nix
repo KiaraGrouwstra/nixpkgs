@@ -23,7 +23,7 @@ buildGoModule (finalAttrs: {
     tests.nixos = nixosTests.snid;
     tests.systemd-security = testers.systemdSecurity {
       unit = nixosTests.snid.nodes.machine.systemd.units."snid.service".unit;
-      maxExposure = 8.3;
+      maxExposure = 5.0;
     };
     services.default = {
       imports = [ (lib.modules.importApply ./service.nix { }) ];
