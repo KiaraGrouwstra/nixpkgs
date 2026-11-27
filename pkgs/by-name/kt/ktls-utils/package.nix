@@ -54,7 +54,7 @@ stdenv.mkDerivation (finalAttrs: {
     tests.nixos = nixosTests.tlshd;
     tests.systemd-security = testers.systemdSecurity {
       unit = nixosTests.tlshd.nodes.server.systemd.units."tlshd.service".unit;
-      maxExposure = 6.2;
+      maxExposure = 5.3;
     };
     services.default = {
       imports = [ (lib.modules.importApply ./service.nix { }) ];
