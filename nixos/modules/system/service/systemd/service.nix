@@ -139,6 +139,11 @@ let
     SystemCallFilter = lib.mkIf (!profile.otherSystemCalls) (lib.mkBefore [ "@system-service" ]);
     SystemCallArchitectures = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault "native");
     LockPersonality = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault true);
+    ProtectProc = lib.mkIf (!profile.otherProcesses) (lib.mkDefault "invisible");
+    # `ProcSubset` also hides `/proc/sys`.
+    ProcSubset = lib.mkIf (!profile.systemInformation && !profile.kernelTunables) (lib.mkDefault "pid");
+    ProtectKernelTunables = lib.mkIf (!profile.kernelTunables) (lib.mkDefault true);
+    ProtectControlGroups = lib.mkIf (!profile.controlGroups) (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
