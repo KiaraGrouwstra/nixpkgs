@@ -74,6 +74,21 @@ let
     CAP_WAKE_ALARM = "Set timers that wake up the system.";
   };
 
+  # Address families of address_families(7), with a short description of each.
+  # These are the names of the kernel (`linux/socket.h`).
+  addressFamilies = {
+    AF_ALG = "Use the crypto functions of the kernel.";
+    AF_BLUETOOTH = "Use Bluetooth.";
+    AF_CAN = "Use a Controller Area Network.";
+    AF_INET = "Use IPv4.";
+    AF_INET6 = "Use IPv6.";
+    AF_NETLINK = "Communicate with the kernel, for example to read or change network interfaces and routes.";
+    AF_PACKET = "Send and receive raw packets at the device level.";
+    AF_UNIX = "Communicate with other processes on the same system, for example through a socket file.";
+    AF_VSOCK = "Communicate between a virtual machine and its host.";
+    AF_XDP = "Use XDP (express data path) sockets.";
+  };
+
   # `attrListWith` re-emits every flag wrapped in `lib.mkOrder`, using
   # `lib.modules.defaultOrderPriority` for flags that carried no ordering
   # property of their own. Rewrite exactly that priority; anything else is an
@@ -203,6 +218,42 @@ in
                 and to `"read-only"` for `"read"`.
                 For `"write"`, it adds the home directories to
                 `ReadWritePaths`.
+              '';
+            };
+            addressFamilies = mkOption {
+              type = types.submodule {
+                options = lib.mapAttrs (
+                  name: description:
+                  mkOption {
+                    type = types.bool;
+                    default = false;
+                    description = "Whether the process makes sockets of the family `${name}`. ${description}";
+                  }
+                ) addressFamilies;
+              };
+              default = { };
+              example = {
+                AF_INET = true;
+                AF_INET6 = true;
+              };
+              description = ''
+                The address families of the sockets that the process makes.
+                These are the names of address_families(7).
+
+                The process does not need the families of the sockets that it
+                gets from the service manager, for example through socket
+                activation.
+                Name resolution through `nscd` needs only `AF_UNIX`.
+
+                The systemd backend sets `RestrictAddressFamilies` to the
+                families that are `true`, and adds `AF_UNIX` when the service
+                uses the notification protocol of systemd.
+                It sets `PrivateNetwork` when no family other than `AF_UNIX` is
+                `true`.
+                Then the process cannot connect to abstract unix sockets of the
+                host.
+                It sets `IPAddressDeny` to `"any"` when `AF_INET` and
+                `AF_INET6` are not `true`.
               '';
             };
             sharedTmp = mkOption {
