@@ -128,6 +128,8 @@ let
       lib.mkDefault "any"
     );
     MemoryDenyWriteExecute = lib.mkIf (!profile.writableExecutableMemory) (lib.mkDefault true);
+    NoNewPrivileges = lib.mkIf (!profile.privilegedPrograms) (lib.mkDefault true);
+    RestrictSUIDSGID = lib.mkIf (!profile.setuidFiles) (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
