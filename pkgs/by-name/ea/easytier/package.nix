@@ -72,7 +72,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       inherit (nixosTests) easytier easytier-modular;
       systemd-security = testers.systemdSecurity {
         unit = nixosTests.easytier-modular.nodes.relay.systemd.units."easytier-default.service".unit;
-        maxExposure = 5.3;
+        maxExposure = 4.8;
       };
     };
     updateScript = nix-update-script { };
