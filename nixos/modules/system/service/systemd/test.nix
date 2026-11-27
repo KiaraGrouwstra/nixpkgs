@@ -146,6 +146,8 @@ let
           security.profile = {
             home = "write";
             sharedTmp = true;
+            otherSystemCalls = true;
+            otherArchitectures = true;
             namespaces = {
               net = true;
               user = true;
@@ -234,7 +236,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -278,6 +280,9 @@ runCommand "test-modular-service-systemd-units"
 
       # Empty profile
       unit=${toplevel}/etc/systemd/system/profile-none.service
+      [[ "$(grep '^SystemCallFilter=' $unit)" == 'SystemCallFilter=@system-service' ]]
+      grep -qx 'SystemCallArchitectures=native' $unit
+      grep -qx 'LockPersonality=true' $unit
       grep -qx 'RestrictNamespaces=true' $unit
       absent ProtectHostname $unit
       grep -qx 'NoNewPrivileges=true' $unit
@@ -299,6 +304,11 @@ runCommand "test-modular-service-systemd-units"
 
       # Some access
       unit=${toplevel}/etc/systemd/system/profile-some.service
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
+        'SystemCallFilter=@system-service' \
+        'SystemCallFilter=~@raw-io:EPERM' \
+        'SystemCallFilter=~@reboot:EPERM' \
+        'SystemCallFilter=~@swap:EPERM')" ]]
       grep -qx 'RestrictNamespaces=true' $unit
       grep -qx 'ProtectHostname=true' $unit
       grep -qx 'ProtectSystem=strict' $unit
@@ -315,6 +325,11 @@ runCommand "test-modular-service-systemd-units"
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
+        'SystemCallFilter=~@raw-io:EPERM' \
+        'SystemCallFilter=~@reboot:EPERM')" ]]
+      absent SystemCallArchitectures $unit
+      absent LockPersonality $unit
       grep -qx 'RestrictNamespaces=net user' $unit
       absent ProtectHostname $unit
       absent NoNewPrivileges $unit
