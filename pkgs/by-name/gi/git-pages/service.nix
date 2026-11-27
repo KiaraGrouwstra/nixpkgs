@@ -57,6 +57,17 @@ in
   };
 
   config = {
+    security.capabilities = { };
+    security.profile = {
+      addressFamilies = {
+        AF_INET = true;
+        AF_INET6 = true;
+        AF_UNIX = true;
+      };
+      # Go raises the limit of open files when it starts.
+      resourceControl = true;
+    };
+
     git-pages.settings.storage.fs.root = lib.mkDefault "/var/lib/${name}/data";
 
     process.argv = [
@@ -88,28 +99,6 @@ in
 
         User = name;
         DynamicUser = true;
-
-        # systemd service hardening
-        ProtectHome = true;
-        MemoryDenyWriteExecute = true;
-        PrivateDevices = true;
-        PrivateTmp = true;
-        ProtectSystem = "strict";
-        ProtectControlGroups = true;
-        RestrictSUIDSGID = true;
-        RestrictRealtime = true;
-        RestrictAddressFamilies = "AF_INET AF_INET6 AF_UNIX";
-        RestrictNamespaces = true;
-        LockPersonality = true;
-        ProtectKernelLogs = true;
-        ProtectKernelTunables = true;
-        ProtectHostname = true;
-        ProtectKernelModules = true;
-        PrivateUsers = true;
-        ProtectClock = true;
-        SystemCallArchitectures = "native";
-        SystemCallErrorNumber = "EPERM";
-        SystemCallFilter = "@system-service";
       };
     };
   };
