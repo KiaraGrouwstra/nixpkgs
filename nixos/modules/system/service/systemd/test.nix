@@ -146,6 +146,8 @@ let
           security.profile = {
             home = "write";
             sharedTmp = true;
+            privilegedPrograms = true;
+            setuidFiles = true;
             writableExecutableMemory = true;
             addressFamilies = {
               AF_INET6 = true;
@@ -226,7 +228,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock MemoryDenyWriteExecute; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -270,6 +272,8 @@ runCommand "test-modular-service-systemd-units"
 
       # Empty profile
       unit=${toplevel}/etc/systemd/system/profile-none.service
+      grep -qx 'NoNewPrivileges=true' $unit
+      grep -qx 'RestrictSUIDSGID=true' $unit
       grep -qx 'MemoryDenyWriteExecute=true' $unit
       grep -qx 'ProtectSystem=strict' $unit
       grep -qx 'ProtectHome=true' $unit
@@ -301,6 +305,8 @@ runCommand "test-modular-service-systemd-units"
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
+      absent NoNewPrivileges $unit
+      absent RestrictSUIDSGID $unit
       absent MemoryDenyWriteExecute $unit
       grep -qx 'ProtectSystem=full' $unit
       [[ "$(grep '^ReadWritePaths=' $unit)" == "$(printf 'ReadWritePaths=%s\n' -/home -/root -/run/user /tmp /var/tmp)" ]]
