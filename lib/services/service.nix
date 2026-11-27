@@ -27,6 +27,53 @@ let
   # after the flags. See the `flags` option description.
   unadornedFlagPriority = 1250;
 
+  # The capabilities of capabilities(7), with a short description of each.
+  # These are the names of the kernel (`linux/capability.h`); systemd, libcap
+  # and other tools use the same names.
+  capabilities = {
+    CAP_AUDIT_CONTROL = "Change the kernel audit rules and get the audit status.";
+    CAP_AUDIT_READ = "Read the audit log through a multicast netlink socket.";
+    CAP_AUDIT_WRITE = "Write records to the kernel audit log.";
+    CAP_BLOCK_SUSPEND = "Prevent system suspend (`EPOLLWAKEUP`, `/proc/sys/wake_lock`).";
+    CAP_BPF = "Use privileged BPF operations.";
+    CAP_CHECKPOINT_RESTORE = "Use the checkpoint and restore functions of the kernel.";
+    CAP_CHOWN = "Change the owner and the group of any file.";
+    CAP_DAC_OVERRIDE = "Ignore the read, write and execute permissions of files.";
+    CAP_DAC_READ_SEARCH = "Ignore the read permissions of files and the search permissions of directories.";
+    CAP_FOWNER = "Ignore the checks that the process owns a file, for example to change its permissions.";
+    CAP_FSETID = "Keep the set-user-ID and set-group-ID bits when the process changes a file.";
+    CAP_IPC_LOCK = "Lock memory (`mlock`, `mlockall`, `mmap` with `MAP_LOCKED`).";
+    CAP_IPC_OWNER = "Ignore the permissions of System V IPC objects.";
+    CAP_KILL = "Send signals to processes of other users.";
+    CAP_LEASE = "Make leases on any file.";
+    CAP_LINUX_IMMUTABLE = "Set the append-only and immutable flags of files.";
+    CAP_MAC_ADMIN = "Change the mandatory access control configuration.";
+    CAP_MAC_OVERRIDE = "Ignore the mandatory access control.";
+    CAP_MKNOD = "Make device files with `mknod`.";
+    CAP_NET_ADMIN = "Change the network configuration, for example interfaces, routes and firewall rules.";
+    CAP_NET_BIND_SERVICE = "Bind to ports below 1024.";
+    CAP_NET_BROADCAST = "Send broadcasts and listen to multicasts (not used by the kernel).";
+    CAP_NET_RAW = "Use raw and packet sockets, and bind to any address for transparent proxying.";
+    CAP_PERFMON = "Use performance monitoring (`perf_event_open`) and some BPF operations.";
+    CAP_SETFCAP = "Set the capabilities of files.";
+    CAP_SETGID = "Change the group IDs of the process.";
+    CAP_SETPCAP = "Change the capability sets of the process.";
+    CAP_SETUID = "Change the user IDs of the process.";
+    CAP_SYS_ADMIN = "Do many administration operations, for example `mount`, `swapon` and `sethostname`.";
+    CAP_SYS_BOOT = "Restart the system and load a new kernel (`reboot`, `kexec_load`).";
+    CAP_SYS_CHROOT = "Use `chroot` and change the mount namespace with `setns`.";
+    CAP_SYS_MODULE = "Load and unload kernel modules.";
+    CAP_SYS_NICE = "Increase the priority of processes and change their scheduling and CPU affinity.";
+    CAP_SYS_PACCT = "Turn process accounting on or off (`acct`).";
+    CAP_SYS_PTRACE = "Trace and examine any process (`ptrace`, `process_vm_readv`).";
+    CAP_SYS_RAWIO = "Do I/O port operations (`iopl`, `ioperm`) and access raw devices.";
+    CAP_SYS_RESOURCE = "Ignore and increase resource limits and disk quotas.";
+    CAP_SYS_TIME = "Set the system clock and the real-time clock.";
+    CAP_SYS_TTY_CONFIG = "Use `vhangup` and some privileged terminal operations.";
+    CAP_SYSLOG = "Use privileged `syslog` operations and read kernel addresses.";
+    CAP_WAKE_ALARM = "Set timers that wake up the system.";
+  };
+
   # `attrListWith` re-emits every flag wrapped in `lib.mkOrder`, using
   # `lib.modules.defaultOrderPriority` for flags that carried no ordering
   # property of their own. Rewrite exactly that priority; anything else is an
@@ -63,6 +110,57 @@ in
       '';
       default = { };
       visible = "shallow";
+    };
+    security.capabilities = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = lib.mapAttrs (
+            name: description:
+            mkOption {
+              type = types.bool;
+              default = false;
+              description = "Whether the process needs `${name}`. ${description}";
+            }
+          ) capabilities;
+        }
+      );
+      default = null;
+      example = {
+        CAP_NET_BIND_SERVICE = true;
+      };
+      description = ''
+        The Linux capabilities that the process needs, as names from
+        {manpage}`capabilities(7)`.
+
+        - `null` (the default): the capabilities are not known.
+          The service manager does not derive settings from this option.
+        - `{ }`: the process needs no capabilities.
+        - An attribute set such as `{ CAP_NET_BIND_SERVICE = true; }`: the
+          process needs the capabilities that are `true`, and no others.
+
+        A service manager can use this value to limit the capabilities of the
+        process and to derive more sandbox settings.
+        The systemd backend derives these settings, at a priority that a
+        definition in `systemd.service.serviceConfig` overrides:
+
+        - `CapabilityBoundingSet` and `AmbientCapabilities`: the capabilities
+          that are `true`. The process gets these capabilities also when it
+          does not run as root.
+        - `ProtectKernelModules`: when `CAP_SYS_MODULE` is not `true`.
+        - `ProtectKernelLogs`: when `CAP_SYSLOG` is not `true`.
+          This also makes `/dev/kmsg` inaccessible, also for writing.
+        - `SystemCallFilter`: denies the `@swap` group when `CAP_SYS_ADMIN` is
+          not `true`, `@reboot` when `CAP_SYS_BOOT` is not `true`, and
+          `@raw-io` when `CAP_SYS_RAWIO` is not `true`.
+          A denied call fails with `EPERM`, as it would without the capability.
+          With a system call filter, systemd also sets `NoNewPrivileges` for a
+          process that does not run as `root`; the process then cannot get
+          privileges from setuid, setgid or file capabilities.
+        - `PrivateUsers`: when no capability is `true` and the system allows
+          user namespaces. The process then sees only `root`, its own user and
+          its own group; it cannot use supplementary groups of other users to
+          get access to files.
+      '';
     };
     process = {
       argv = mkOption {
