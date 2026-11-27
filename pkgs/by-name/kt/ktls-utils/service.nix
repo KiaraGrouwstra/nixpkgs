@@ -49,6 +49,15 @@ in
   };
 
   config = {
+    security.capabilities.CAP_NET_ADMIN = true;
+    security.profile.addressFamilies = {
+      AF_INET = true;
+      AF_INET6 = true;
+      # The handshake requests of the kernel
+      AF_NETLINK = true;
+      AF_UNIX = true;
+    };
+
     configData."tlshd.conf".text = lib.generators.toINI { } cfg.settings;
 
     process.argv = [
@@ -67,8 +76,6 @@ in
       serviceConfig = {
         Restart = "on-failure";
         DynamicUser = true;
-        AmbientCapabilities = [ "CAP_NET_ADMIN" ];
-        CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
       };
     };
   };
