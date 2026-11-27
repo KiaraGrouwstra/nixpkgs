@@ -351,6 +351,31 @@ in
                 after it starts.
               '';
             };
+            otherSystemCalls = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process makes system calls that system services do not
+                usually make, for example to trace other processes, to load kernel
+                modules or to mount file systems.
+
+                The systemd backend sets `SystemCallFilter` to `@system-service`
+                when this is `false`. The kernel stops the process with `SIGSYS`
+                when it makes a system call that is not in this set.
+              '';
+            };
+            otherArchitectures = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process makes system calls of an architecture that is
+                not the native architecture, for example a 32-bit x86 program on a
+                64-bit x86 kernel.
+
+                The systemd backend sets `SystemCallArchitectures` to `native` and
+                `LockPersonality` when this is `false`.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;
