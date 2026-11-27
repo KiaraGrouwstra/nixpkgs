@@ -294,6 +294,27 @@ in
                 The systemd backend sets `MemoryDenyWriteExecute` when this is `false`.
               '';
             };
+            privilegedPrograms = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process runs programs that get more privileges when
+                they start, for example programs with the set-user-ID bit, such as
+                `sudo`, or programs with file capabilities.
+
+                The systemd backend sets `NoNewPrivileges` when this is `false`.
+              '';
+            };
+            setuidFiles = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process makes files with the set-user-ID or the
+                set-group-ID bit.
+
+                The systemd backend sets `RestrictSUIDSGID` when this is `false`.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;
