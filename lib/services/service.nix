@@ -376,6 +376,51 @@ in
                 `LockPersonality` when this is `false`.
               '';
             };
+            otherProcesses = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process reads information about processes of other
+                users, for example in `/proc`.
+
+                The systemd backend sets `ProtectProc` to `invisible` when this is
+                `false`.
+              '';
+            };
+            systemInformation = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process reads information about the system from the
+                files in `/proc` that do not belong to a process, for example
+                `/proc/meminfo`, `/proc/cpuinfo` and `/proc/sys`.
+
+                The systemd backend sets `ProcSubset` to `pid` when this is `false`
+                and {option}`security.profile.kernelTunables` is `false`.
+              '';
+            };
+            kernelTunables = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process changes kernel settings, for example in
+                `/proc/sys` or `/sys`.
+
+                The systemd backend sets `ProtectKernelTunables` when this is
+                `false`.
+              '';
+            };
+            controlGroups = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process changes control groups, for example to manage
+                the resources of other processes.
+
+                The systemd backend sets `ProtectControlGroups` when this is
+                `false`.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;
