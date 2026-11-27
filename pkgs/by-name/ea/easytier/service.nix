@@ -125,6 +125,25 @@ in
   };
 
   config = {
+    security.capabilities = {
+      CAP_NET_ADMIN = true;
+      CAP_NET_RAW = true;
+    };
+    security.profile = {
+      devices."/dev/net/tun" = "rw";
+      addressFamilies = {
+        AF_INET = true;
+        AF_INET6 = true;
+        # `ip` and the routes of the virtual network device
+        AF_NETLINK = true;
+        # The `faketcp` transport
+        AF_PACKET = true;
+        AF_UNIX = true;
+      };
+      # It reads `/proc/net/dev`, `/proc/modules` and `/proc/sys/net`.
+      systemInformation = true;
+    };
+
     easytier = {
       settings.peer = lib.mkIf (cfg.peers != [ ]) (map (p: { uri = p; }) cfg.peers);
       configFile = lib.mkDefault (
@@ -178,24 +197,6 @@ in
 
         # Hardening
         DynamicUser = true;
-        CapabilityBoundingSet = [
-          "CAP_NET_RAW"
-          "CAP_NET_ADMIN"
-        ];
-        AmbientCapabilities = [
-          "CAP_NET_RAW"
-          "CAP_NET_ADMIN"
-        ];
-        DeviceAllow = "/dev/net/tun";
-        MemoryDenyWriteExecute = true;
-        PrivateTmp = true;
-        ProtectHome = true;
-        ProtectKernelLogs = true;
-        ProtectKernelModules = true;
-        ProtectProc = "invisible";
-        ProtectSystem = "strict";
-        RestrictRealtime = true;
-        UMask = "0077";
       };
     };
   };
