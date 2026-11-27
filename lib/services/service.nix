@@ -283,6 +283,17 @@ in
                 `CAP_SYS_TIME` is not `true`.
               '';
             };
+            writableExecutableMemory = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process maps memory that it can write and execute, or
+                changes memory that it wrote to executable. For example, a
+                just-in-time compiler does this.
+
+                The systemd backend sets `MemoryDenyWriteExecute` when this is `false`.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;
