@@ -134,6 +134,11 @@ let
       if namespaceTypes == [ ] then true else lib.concatStringsSep " " namespaceTypes
     );
     ProtectHostname = lib.mkIf (caps != null && lacks "CAP_SYS_ADMIN") (lib.mkDefault true);
+    # Normal priority, as the `SystemCallFilter` of the capability settings.
+    # `mkBefore`: the entries that remove calls come after it.
+    SystemCallFilter = lib.mkIf (!profile.otherSystemCalls) (lib.mkBefore [ "@system-service" ]);
+    SystemCallArchitectures = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault "native");
+    LockPersonality = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
