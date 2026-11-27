@@ -315,6 +315,42 @@ in
                 The systemd backend sets `RestrictSUIDSGID` when this is `false`.
               '';
             };
+            namespaces = mkOption {
+              type = types.submodule {
+                options =
+                  lib.genAttrs
+                    [
+                      "cgroup"
+                      "ipc"
+                      "mnt"
+                      "net"
+                      "pid"
+                      "user"
+                      "uts"
+                    ]
+                    (
+                      name:
+                      mkOption {
+                        type = types.bool;
+                        default = false;
+                        description = "Whether the process makes namespaces of the type `${name}`.";
+                      }
+                    );
+              };
+              default = { };
+              description = ''
+                The types of namespaces that the process makes.
+                See {manpage}`namespaces(7)`.
+
+                The systemd backend sets `RestrictNamespaces` to these types,
+                or to `true` when there are none.
+
+                The systemd backend also sets `ProtectHostname` when
+                {option}`security.capabilities` is set and `CAP_SYS_ADMIN` is
+                not `true`. The process then does not see changes of the host name
+                after it starts.
+              '';
+            };
             sharedTmp = mkOption {
               type = types.bool;
               default = false;
