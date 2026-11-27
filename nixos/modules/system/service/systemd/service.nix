@@ -113,7 +113,20 @@ let
       lib.mkDefault (if profile.home == "read" then "read-only" else true)
     );
     PrivateTmp = lib.mkIf (!profile.sharedTmp) (lib.mkDefault true);
+    RestrictAddressFamilies = lib.mkDefault (
+      if families == [ ] then "none" else lib.concatStringsSep " " families
+    );
+    PrivateNetwork = lib.mkIf (lib.remove "AF_UNIX" families == [ ]) (lib.mkDefault true);
+    IPAddressDeny = lib.mkIf (!lib.elem "AF_INET" families && !lib.elem "AF_INET6" families) (
+      lib.mkDefault "any"
+    );
   };
+  # The names of the address families that are `true`.
+  # `sd_notify` uses a unix socket.
+  families = lib.unique (
+    lib.attrNames (lib.filterAttrs (_: v: v == true) profile.addressFamilies)
+    ++ lib.optional config.notificationProtocol.systemd "AF_UNIX"
+  );
 
 in
 {

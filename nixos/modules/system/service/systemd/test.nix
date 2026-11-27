@@ -134,13 +134,19 @@ let
         security.profile = {
           writablePaths = [ "/var/cache/example" ];
           home = "read";
+          addressFamilies.AF_NETLINK = true;
         };
         services.open = {
           process.argv = [ hello' ];
           security.profile = {
             home = "write";
             sharedTmp = true;
+            addressFamilies = {
+              AF_INET6 = true;
+              AF_PACKET = false;
+            };
           };
+          notificationProtocol.systemd = true;
           systemd.service.serviceConfig.ProtectSystem = "full";
         };
       };
@@ -213,7 +219,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -261,6 +267,9 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'ProtectHome=true' $unit
       grep -qx 'PrivateTmp=true' $unit
       absent ReadWritePaths $unit
+      grep -qx 'RestrictAddressFamilies=none' $unit
+      grep -qx 'PrivateNetwork=true' $unit
+      grep -qx 'IPAddressDeny=any' $unit
       # The profile does not derive capability settings
       absent CapabilityBoundingSet $unit
 
@@ -270,6 +279,9 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'ReadWritePaths=/var/cache/example' $unit
       grep -qx 'ProtectHome=read-only' $unit
       grep -qx 'PrivateTmp=true' $unit
+      grep -qx 'RestrictAddressFamilies=AF_NETLINK' $unit
+      absent PrivateNetwork $unit
+      grep -qx 'IPAddressDeny=any' $unit
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
@@ -277,6 +289,9 @@ runCommand "test-modular-service-systemd-units"
       [[ "$(grep '^ReadWritePaths=' $unit)" == "$(printf 'ReadWritePaths=%s\n' -/home -/root -/run/user /tmp /var/tmp)" ]]
       absent ProtectHome $unit
       absent PrivateTmp $unit
+      grep -qx 'RestrictAddressFamilies=AF_INET6 AF_UNIX' $unit
+      absent PrivateNetwork $unit
+      absent IPAddressDeny $unit
 
       [[ ! -e ${toplevel}/etc/systemd/system/foo.socket ]]
       [[ ! -e ${toplevel}/etc/systemd/system/bar.socket ]]
