@@ -90,6 +90,31 @@ let
     PrivateUsers = lib.mkIf (caps == [ ] && allowUserNamespaces) (lib.mkDefault true);
   };
 
+  # Settings derived from `security.profile`. See the descriptions of its
+  # options.
+  profile = config.security.profile;
+  profileSettings = lib.optionalAttrs (profile != null) {
+    ProtectSystem = lib.mkDefault "strict";
+    # `ProtectSystem = "strict"` also makes the home directories and the
+    # temporary directories read-only.
+    ReadWritePaths = lib.mkDefault (
+      profile.writablePaths
+      ++ lib.optionals (profile.home == "write") [
+        "-/home"
+        "-/root"
+        "-/run/user"
+      ]
+      ++ lib.optionals profile.sharedTmp [
+        "/tmp"
+        "/var/tmp"
+      ]
+    );
+    ProtectHome = lib.mkIf (profile.home != "write") (
+      lib.mkDefault (if profile.home == "read" then "read-only" else true)
+    );
+    PrivateTmp = lib.mkIf (!profile.sharedTmp) (lib.mkDefault true);
+  };
+
 in
 {
   _class = "service";
@@ -249,15 +274,19 @@ in
     systemd.services."" = {
       # TODO description;
       wantedBy = lib.mkDefault [ "multi-user.target" ];
-      serviceConfig = capabilitySettings // {
-        ExecReload = lib.mkIf (config.systemd.mainExecReload != null) config.systemd.mainExecReload;
-        Type = lib.mkDefault (if config.notificationProtocol.systemd then "notify" else "simple");
-        Restart = lib.mkDefault "always";
-        RestartSec = lib.mkDefault "5";
-        ExecStart = [
-          config.systemd.mainExecStart
-        ];
-      };
+      serviceConfig = lib.mkMerge [
+        capabilitySettings
+        profileSettings
+        {
+          ExecReload = lib.mkIf (config.systemd.mainExecReload != null) config.systemd.mainExecReload;
+          Type = lib.mkDefault (if config.notificationProtocol.systemd then "notify" else "simple");
+          Restart = lib.mkDefault "always";
+          RestartSec = lib.mkDefault "5";
+          ExecStart = [
+            config.systemd.mainExecStart
+          ];
+        }
+      ];
     };
   };
 }
