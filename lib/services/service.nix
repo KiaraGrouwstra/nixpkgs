@@ -360,8 +360,8 @@ in
                 modules or to mount file systems.
 
                 The systemd backend sets `SystemCallFilter` to `@system-service`
-                when this is `false`. The kernel stops the process with `SIGSYS`
-                when it makes a system call that is not in this set.
+                and `SystemCallErrorNumber` to `EPERM` when this is `false`.
+                A system call that is not in this set then fails with `EPERM`.
               '';
             };
             otherArchitectures = mkOption {
@@ -419,6 +419,30 @@ in
 
                 The systemd backend sets `ProtectControlGroups` when this is
                 `false`.
+              '';
+            };
+            realtimeScheduling = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process uses realtime scheduling, for example
+                `SCHED_FIFO` or `SCHED_RR`.
+
+                The systemd backend sets `RestrictRealtime` when this is
+                `false`.
+              '';
+            };
+            sharedIPC = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process shares System V IPC objects or POSIX message
+                queues with other processes of the system.
+
+                The systemd backend sets `PrivateIPC` and `RemoveIPC` when this
+                is `false`.
+                `RemoveIPC` removes the IPC objects of the user of the service
+                when the service stops, if the user is not `root`.
               '';
             };
             sharedTmp = mkOption {

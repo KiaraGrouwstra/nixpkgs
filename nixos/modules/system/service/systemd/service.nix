@@ -144,6 +144,10 @@ let
     ProcSubset = lib.mkIf (!profile.systemInformation && !profile.kernelTunables) (lib.mkDefault "pid");
     ProtectKernelTunables = lib.mkIf (!profile.kernelTunables) (lib.mkDefault true);
     ProtectControlGroups = lib.mkIf (!profile.controlGroups) (lib.mkDefault true);
+    SystemCallErrorNumber = lib.mkIf (!profile.otherSystemCalls) (lib.mkDefault "EPERM");
+    RestrictRealtime = lib.mkIf (!profile.realtimeScheduling) (lib.mkDefault true);
+    PrivateIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
+    RemoveIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
