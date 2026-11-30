@@ -261,5 +261,9 @@
 
   shfmt = callPackage ./shfmt { };
 
+  # See https://nixos.org/manual/nixpkgs/unstable/#tester-systemdSecurity
+  # or doc/build-helpers/testers.chapter.md
+  systemdSecurity = callPackage ./systemd-security { };
+
   modularServiceCompliance = callPackage ./modular-service-compliance.nix { };
 }
