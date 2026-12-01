@@ -432,6 +432,16 @@ in
                 `false`.
               '';
             };
+            sharedFiles = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether other users read the files that the process creates, for
+                example a unix socket for clients that run as other users.
+
+                The systemd backend sets `UMask` to `0077` when this is `false`.
+              '';
+            };
             sharedIPC = mkOption {
               type = types.bool;
               default = false;
