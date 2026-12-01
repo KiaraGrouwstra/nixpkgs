@@ -137,6 +137,9 @@
   "ex-shfmt": [
     "index.html#ex-shfmt"
   ],
+  "ex-shhProfile": [
+    "index.html#ex-shhProfile"
+  ],
   "ex-systemdSecurity": [
     "index.html#ex-systemdSecurity"
   ],
@@ -1028,6 +1031,15 @@
   ],
   "tester-shfmt-return": [
     "index.html#tester-shfmt-return"
+  ],
+  "tester-shhProfile": [
+    "index.html#tester-shhProfile"
+  ],
+  "tester-shhProfile-inputs": [
+    "index.html#tester-shhProfile-inputs"
+  ],
+  "tester-shhProfile-return": [
+    "index.html#tester-shhProfile-return"
   ],
   "tester-systemdSecurity": [
     "index.html#tester-systemdSecurity"

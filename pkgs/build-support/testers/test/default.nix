@@ -61,6 +61,8 @@ lib.recurseIntoAttrs {
 
   shfmt = pkgs.callPackages ../shfmt/tests.nix { };
 
+  shhProfile = pkgs.callPackage ../shh-profile/tests.nix { };
+
   systemdSecurity = pkgs.callPackage ../systemd-security/tests.nix { };
 
   runCommand = lib.recurseIntoAttrs {
