@@ -277,6 +277,65 @@ testers.shfmt {
 A derivation that runs `shfmt` on the given script(s), producing an empty output upon success.
 The build will fail if `shfmt` reformats anything.
 
+## `shhProfile` {#tester-shhProfile}
+
+Run a NixOS test with [shh](https://github.com/desbma/shh) on systemd services, and suggest `security.capabilities` and `security.profile` settings from what the processes did in the test.
+
+The tester removes the `security.profile` settings of the services: their sandboxing settings get values that do not restrict the process.
+It keeps the capabilities.
+It runs each `ExecStart` command through `shh run`, which records the system calls with `strace`.
+At the end of the test script, it stops the services and collects the data of shh.
+
+The suggestion covers only the code that the test runs.
+A feature that the test does not use can need more access than the suggestion gives.
+Thus, read the output as a list of settings to examine, not as a configuration to use as it is.
+
+This tester runs the test again, so do not add it to `passthru.tests`.
+
+:::{.example #ex-shhProfile}
+# Run `testers.shhProfile`
+
+Profile the `snid` service on the `machine` node of a NixOS test:
+
+```nix
+testers.shhProfile {
+  test = nixosTests.snid;
+  units.machine = [ "snid" ];
+}
+```
+
+:::
+
+### Inputs {#tester-shhProfile-inputs}
+
+`test` (NixOS test)
+: A NixOS test, such as an attribute of `nixosTests`.
+  The test must start the services and use them.
+
+`units` (attribute set of lists of strings)
+: For each node of the test, the names of the systemd services to profile, without `.service`.
+
+`mode` (string, default `"standard"`)
+: The mode of `shh run`: `"generic"`, `"standard"` or `"aggressive"`.
+  The `"generic"` mode gives no system call filter.
+
+### Return value {#tester-shhProfile-return}
+
+A derivation with a directory `<node>/<unit>` for each service, which contains these files:
+
+`shh.conf`
+: The systemd directives that shh suggests.
+
+`profile.nix`
+: `security.capabilities` and `security.profile` settings from these directives.
+  The capabilities are those that the service has, minus those that shh found unused.
+  shh does not measure some settings, such as `writablePaths`. A comment gives these settings.
+
+`unused.txt`
+: The settings for which the configuration of the service gives more access than the process used in the test.
+
+The attribute `profiled` of the derivation is the test that runs with shh.
+
 ## `systemdSecurity` {#tester-systemdSecurity}
 
 Run `systemd-analyze security --offline=true` on a systemd unit file, failing if the overall exposure level of the unit is higher than `maxExposure`.

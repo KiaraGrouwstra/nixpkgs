@@ -261,6 +261,10 @@
 
   shfmt = callPackage ./shfmt { };
 
+  # See https://nixos.org/manual/nixpkgs/unstable/#tester-shhProfile
+  # or doc/build-helpers/testers.chapter.md
+  shhProfile = callPackage ./shh-profile { };
+
   # See https://nixos.org/manual/nixpkgs/unstable/#tester-systemdSecurity
   # or doc/build-helpers/testers.chapter.md
   systemdSecurity = callPackage ./systemd-security { };
