@@ -36,10 +36,12 @@ in
             description = "Group for the holo daemon";
             default = "holo";
           };
-          # Needs to be writable by @user or @group
           database_path = mkOption {
             type = types.str;
-            description = "Path to the holo database";
+            description = ''
+              Path to the holo database.
+              Its directory must exist when the service starts, and `user` or `group` must be able to write to it.
+            '';
             default = "/var/run/holod/holod.db";
           };
           logging = mkOption {
@@ -122,6 +124,34 @@ in
   };
 
   config = {
+    # holod starts as root, and then changes to `settings.user` with the
+    # network capabilities only.
+    security.capabilities = {
+      CAP_NET_ADMIN = true;
+      CAP_NET_BIND_SERVICE = true;
+      CAP_NET_RAW = true;
+      # To change to `settings.user` and keep the capabilities.
+      CAP_SETGID = true;
+      CAP_SETPCAP = true;
+      CAP_SETUID = true;
+    };
+    security.profile = {
+      writablePaths = [
+        (dirOf cfg.settings.database_path)
+      ]
+      ++ lib.optional cfg.settings.logging.file.enabled cfg.settings.logging.file.dir;
+      addressFamilies = {
+        AF_INET = true;
+        AF_INET6 = true;
+        # Interfaces and routes.
+        AF_NETLINK = true;
+        # IS-IS and VRRP.
+        AF_PACKET = true;
+        AF_UNIX = true;
+      };
+      # Settings of interfaces, for example forwarding.
+      kernelTunables = true;
+    };
     process.argv = [
       "${cfg.package}/bin/holod"
       "-c"
