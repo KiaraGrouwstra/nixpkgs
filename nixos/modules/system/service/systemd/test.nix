@@ -200,6 +200,27 @@ let
 in
 assert !(noUserNamespaces.config.systemd.services.caps-none.serviceConfig ? PrivateUsers);
 assert noUserNamespaces.config.systemd.services.caps-none.serviceConfig.ProtectKernelLogs;
+# Without user namespaces, all calls of the groups are denied, but `capset` and
+# the calls that the kernel also allows without the capability
+assert
+  noUserNamespaces.config.systemd.services.caps-none.serviceConfig.SystemCallFilter == [
+    "~@privileged:EPERM"
+    "~@mount:EPERM"
+    "capset"
+    "@chown"
+    "setfsuid"
+    "setfsuid32"
+    "setresuid"
+    "setresuid32"
+    "setreuid"
+    "setreuid32"
+    "setuid"
+    "setuid32"
+    "fanotify_init"
+    "fanotify_mark"
+    "quotactl"
+    "quotactl_fd"
+  ];
 runCommand "test-modular-service-systemd-units"
   {
     passthru = {
@@ -256,10 +277,11 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'ProtectKernelLogs=true' $unit
       grep -qx 'PrivateUsers=true' $unit
       absent ProtectClock $unit
-      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
-        'SystemCallFilter=~@raw-io:EPERM' \
-        'SystemCallFilter=~@reboot:EPERM' \
-        'SystemCallFilter=~@swap:EPERM')" ]]
+      # User namespaces are allowed, so only the calls that a user namespace
+      # does not allow are denied
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf 'SystemCallFilter=~%s:EPERM\n' \
+        @clock @module @raw-io @reboot @swap _sysctl nfsservctl \
+        acct bpf open_by_handle_at vhangup)" ]]
 
       # Some capabilities
       unit=${toplevel}/etc/systemd/system/caps-some.service
@@ -268,15 +290,17 @@ runCommand "test-modular-service-systemd-units"
       if grep -q CAP_NET_RAW $unit; then echo "unexpected CAP_NET_RAW in $unit"; exit 1; fi
       grep -qx 'ProtectKernelModules=true' $unit
       grep -qx 'ProtectKernelLogs=true' $unit
-      [[ $(grep -c '^SystemCallFilter=' $unit) == 3 ]]
+      [[ $(grep -c '^SystemCallFilter=' $unit) == 11 ]]
       absent PrivateUsers $unit
 
       # The capabilities that the derived settings remove
       unit=${toplevel}/etc/systemd/system/caps-some-all.service
       grep -qx 'CapabilityBoundingSet=CAP_SYS_ADMIN' $unit
-      for key in ProtectKernelModules ProtectKernelLogs SystemCallFilter PrivateUsers; do
+      for key in ProtectKernelModules ProtectKernelLogs PrivateUsers; do
         absent "$key" $unit
       done
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf 'SystemCallFilter=~%s:EPERM\n' \
+        @clock acct bpf open_by_handle_at vhangup)" ]]
 
       # Overrides; the allow list comes before the denied groups
       unit=${toplevel}/etc/systemd/system/caps-override.service
@@ -284,7 +308,7 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'AmbientCapabilities=' $unit
       grep -qx 'PrivateUsers=false' $unit
       [[ "$(grep '^SystemCallFilter=' $unit | head -1)" == 'SystemCallFilter=@system-service' ]]
-      [[ $(grep -c '^SystemCallFilter=' $unit) == 4 ]]
+      [[ $(grep -c '^SystemCallFilter=' $unit) == 12 ]]
 
       # Empty profile
       unit=${toplevel}/etc/systemd/system/profile-none.service
@@ -328,9 +352,18 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'ProtectControlGroups=true' $unit
       [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
         'SystemCallFilter=@system-service' \
-        'SystemCallFilter=~@raw-io:EPERM' \
-        'SystemCallFilter=~@reboot:EPERM' \
-        'SystemCallFilter=~@swap:EPERM')" ]]
+        'SystemCallFilter=~@privileged:EPERM' \
+        'SystemCallFilter=~@mount:EPERM' \
+        'SystemCallFilter=capset' \
+        'SystemCallFilter=@chown' \
+        'SystemCallFilter=setfsuid' \
+        'SystemCallFilter=setfsuid32' \
+        'SystemCallFilter=setresuid' \
+        'SystemCallFilter=setresuid32' \
+        'SystemCallFilter=setreuid' \
+        'SystemCallFilter=setreuid32' \
+        'SystemCallFilter=setuid' \
+        'SystemCallFilter=setuid32')" ]]
       grep -qx 'RestrictNamespaces=true' $unit
       grep -qx 'ProtectHostname=true' $unit
       grep -qx 'ProtectSystem=strict' $unit
@@ -350,9 +383,9 @@ runCommand "test-modular-service-systemd-units"
       for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC UMask; do
         absent "$key" $unit
       done
-      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
-        'SystemCallFilter=~@raw-io:EPERM' \
-        'SystemCallFilter=~@reboot:EPERM')" ]]
+      # `CAP_SYS_TIME` and `CAP_SYS_ADMIN`; user namespaces are allowed
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf 'SystemCallFilter=~%s:EPERM\n' \
+        @module @raw-io @reboot acct bpf open_by_handle_at vhangup)" ]]
       absent SystemCallArchitectures $unit
       absent LockPersonality $unit
       grep -qx 'RestrictNamespaces=net user' $unit
