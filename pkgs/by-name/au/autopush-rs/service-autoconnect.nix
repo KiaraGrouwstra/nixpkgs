@@ -39,6 +39,13 @@ in
       configFile = tomlFmt.generate "autoconnect.toml" cfg.settings;
     in
     {
+      security.capabilities = { };
+      security.profile.addressFamilies = {
+        AF_INET = true;
+        AF_INET6 = true;
+        AF_UNIX = true;
+      };
+
       process.argv = [
         "${cfg.package}/bin/autoconnect"
         "-c"
@@ -53,45 +60,9 @@ in
         serviceConfig = {
           Restart = "on-failure";
 
-          #hardening
-          MemoryDenyWriteExecute = true;
-          StateDirectoryMode = 0700;
-          UMask = 077;
           DynamicUser = true;
-          PrivateUsers = true;
-          PrivateTmp = true;
-          PrivateDevices = true;
-          ProtectSystem = "full";
-          ProtectHome = true;
-          NoNewPrivileges = true;
+          StateDirectoryMode = 0700;
           RuntimeDirectoryMode = 755;
-          ProtectHostname = true;
-          ProtectClock = true;
-          ProtectKernelTunables = true;
-          ProtectKernelModules = true;
-          ProtectKernelLogs = true;
-          ProtectControlGroups = true;
-          RestrictNamespaces = true;
-          LockPersonality = true;
-          RestrictRealtime = true;
-          RestrictSUIDSGID = true;
-          RemoveIPC = true;
-          SystemCallArchitectures = "native";
-
-          ProtectProc = "invisible";
-          ProcSubset = "pid";
-
-          SystemCallFilter = [
-            "~@clock"
-            "~@cpu-emulation"
-            "~@debug"
-            "~@module"
-            "~@mount"
-            "~@obsolete"
-            "~@raw-io"
-            "~@reboot"
-            "~@swap"
-          ];
         };
       };
     };

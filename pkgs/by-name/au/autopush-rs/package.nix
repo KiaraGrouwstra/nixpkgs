@@ -2,6 +2,7 @@
   lib,
   pkgs,
   nixosTests,
+  testers,
   fetchFromGitHub,
   rustPlatform,
   stdenv,
@@ -102,7 +103,17 @@ rustPlatform.buildRustPackage (finalAttrs: {
   '';
 
   passthru = {
-    tests = nixosTests.autopush-rs;
+    tests = {
+      inherit (nixosTests) autopush-rs;
+      systemd-security-autoconnect = testers.systemdSecurity {
+        unit = nixosTests.autopush-rs.nodes.machine.systemd.units."autopush-autoconnect.service".unit;
+        maxExposure = 1.2;
+      };
+      systemd-security-autoendpoint = testers.systemdSecurity {
+        unit = nixosTests.autopush-rs.nodes.machine.systemd.units."autopush-autoendpoint.service".unit;
+        maxExposure = 1.2;
+      };
+    };
     services.autoconnect = {
       imports = [
         (lib.modules.importApply ./service-autoconnect.nix { inherit pkgs; })
