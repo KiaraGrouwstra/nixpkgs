@@ -136,6 +136,7 @@ let
           home = "read";
           addressFamilies.AF_NETLINK = true;
           kernelTunables = true;
+          resourceControl = true;
           devices = {
             "/dev/net/tun" = "rw";
             "/dev/kmsg" = "r";
@@ -316,7 +317,9 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'ProcSubset=pid' $unit
       grep -qx 'ProtectKernelTunables=true' $unit
       grep -qx 'ProtectControlGroups=true' $unit
-      [[ "$(grep '^SystemCallFilter=' $unit)" == 'SystemCallFilter=@system-service' ]]
+      [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
+        'SystemCallFilter=@system-service' \
+        'SystemCallFilter=~@resources:EPERM')" ]]
       grep -qx 'SystemCallErrorNumber=EPERM' $unit
       grep -qx 'RestrictRealtime=true' $unit
       grep -qx 'PrivateIPC=true' $unit

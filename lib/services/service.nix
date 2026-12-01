@@ -448,6 +448,18 @@ in
                 `false`.
               '';
             };
+            resourceControl = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether the process changes its resource limits, scheduling
+                priority, CPU affinity or memory policy, for example to raise
+                the limit of open files.
+
+                The systemd backend denies the `@resources` system calls when
+                this is `false` and `realtimeScheduling` is `false`.
+              '';
+            };
             sharedFiles = mkOption {
               type = types.bool;
               default = false;

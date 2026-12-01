@@ -271,7 +271,11 @@ let
     ProtectHostname = lib.mkIf (caps != null && lacks "CAP_SYS_ADMIN") (lib.mkDefault true);
     # Normal priority, as the `SystemCallFilter` of the capability settings.
     # `mkBefore`: the entries that remove calls come after it.
-    SystemCallFilter = lib.mkIf (!profile.otherSystemCalls) (lib.mkBefore [ "@system-service" ]);
+    # Realtime scheduling uses `sched_setscheduler` of `@resources`.
+    SystemCallFilter = lib.mkMerge [
+      (lib.mkIf (!profile.otherSystemCalls) (lib.mkBefore [ "@system-service" ]))
+      (lib.mkIf (!profile.resourceControl && !profile.realtimeScheduling) [ "~@resources:EPERM" ])
+    ];
     SystemCallArchitectures = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault "native");
     LockPersonality = lib.mkIf (!profile.otherArchitectures) (lib.mkDefault true);
     ProtectProc = lib.mkIf (!profile.otherProcesses) (lib.mkDefault "invisible");
