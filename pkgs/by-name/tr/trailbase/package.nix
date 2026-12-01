@@ -19,6 +19,7 @@
   versionCheckHook,
   nix-update-script,
   nixosTests,
+  testers,
 }:
 
 let
@@ -134,6 +135,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
   passthru = {
     tests = {
       inherit (nixosTests) trailbase;
+      systemd-security = testers.systemdSecurity {
+        unit = nixosTests.trailbase.nodes.machine.systemd.units."trailbase.service".unit;
+        maxExposure = 1.2;
+      };
     };
     services.default = {
       imports = [ (lib.modules.importApply ./service.nix { }) ];
