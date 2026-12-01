@@ -154,6 +154,7 @@ let
             otherSystemCalls = true;
             realtimeScheduling = true;
             sharedIPC = true;
+            sharedFiles = true;
             otherArchitectures = true;
             namespaces = {
               net = true;
@@ -243,7 +244,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute UMask; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -296,6 +297,7 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'RestrictRealtime=true' $unit
       grep -qx 'PrivateIPC=true' $unit
       grep -qx 'RemoveIPC=true' $unit
+      grep -qx 'UMask=0077' $unit
       grep -qx 'SystemCallArchitectures=native' $unit
       grep -qx 'LockPersonality=true' $unit
       grep -qx 'RestrictNamespaces=true' $unit
@@ -345,7 +347,7 @@ runCommand "test-modular-service-systemd-units"
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
-      for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC; do
+      for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC UMask; do
         absent "$key" $unit
       done
       [[ "$(grep '^SystemCallFilter=' $unit)" == "$(printf '%s\n' \
