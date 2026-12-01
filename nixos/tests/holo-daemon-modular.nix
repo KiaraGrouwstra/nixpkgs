@@ -21,6 +21,8 @@
           createHome = true;
         };
         users.groups.holo = { };
+        # The directory of `settings.database_path`.
+        systemd.tmpfiles.rules = [ "d /run/holod 0750 holo holo -" ];
         services.getty.autologinUser = "root";
       };
   };

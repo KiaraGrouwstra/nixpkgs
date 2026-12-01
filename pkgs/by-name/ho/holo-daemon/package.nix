@@ -8,6 +8,8 @@
   pcre2,
   pkgs,
   nix-update-script,
+  nixosTests,
+  testers,
 }:
 
 rustPlatform.buildRustPackage (finalAttrs: {
@@ -37,6 +39,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   passthru = {
     updateScript = nix-update-script { };
+    tests = {
+      inherit (nixosTests) holo-daemon-modular-service;
+      systemd-security = testers.systemdSecurity {
+        unit =
+          nixosTests.holo-daemon-modular-service.nodes.machine.systemd.units."holo-daemon.service".unit;
+        maxExposure = 2.7;
+      };
+    };
     services.default = {
       imports = [
         (lib.modules.importApply ./service.nix {
