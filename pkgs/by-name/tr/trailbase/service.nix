@@ -54,6 +54,18 @@ in
   };
 
   config = {
+    # Without SMTP settings, TrailBase runs `sendmail` from `PATH` to send email.
+    # `security.capabilities` sets `NoNewPrivileges`, thus a setuid or setgid
+    # `sendmail` wrapper (for example of Postfix) does not work. Use SMTP or a
+    # `sendmail` that does not need privileges, for example of msmtp.
+    security.capabilities = { };
+    security.profile.addressFamilies = {
+      AF_INET = true;
+      AF_INET6 = true;
+    };
+    # wasmtime compiles WASM components to machine code at run time.
+    security.profile.writableExecutableMemory = true;
+
     process.argv = [
       (getExe cfg.package)
       "--depot"
@@ -77,7 +89,6 @@ in
         StateDirectory = "trailbase";
         StateDirectoryMode = "0700";
         WorkingDirectory = "%S/trailbase";
-        UMask = "0077";
       };
     };
   };
