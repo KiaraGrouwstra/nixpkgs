@@ -59,19 +59,154 @@ let
     else
       lib.attrNames (lib.filterAttrs (_: v: v == true) config.security.capabilities);
   lacks = cap: !(lib.elem cap caps);
-  # Each system call group needs the capability, so a process without the
-  # capability cannot use these calls.
-  # Not here: `@mount` (it has `chroot`, and a process can mount in a user
-  # namespace that it owns), `@clock` and `@module` (`ProtectClock` and
-  # `ProtectKernelModules` handle these).
-  syscallGroupCaps = {
-    "@swap" = "CAP_SYS_ADMIN";
-    "@reboot" = "CAP_SYS_BOOT";
-    "@raw-io" = "CAP_SYS_RAWIO";
+  # A process cannot make a user namespace, in which it would have all
+  # capabilities.
+  userNamespacesDenied =
+    !allowUserNamespaces || (config.security.profile != null && !config.security.profile.namespaces.user);
+  # The system calls of `@privileged` and `@mount`, with the capability that
+  # each call needs. `userns`: a process can also make the call in a user
+  # namespace that it owns, so the call is denied only when the process
+  # cannot make a user namespace.
+  chrootSyscalls = {
+    calls = [ "chroot" ];
+    cap = "CAP_SYS_CHROOT";
+    userns = true;
   };
-  deniedSyscalls = lib.mapAttrsToList (group: _: "~${group}:EPERM") (
-    lib.filterAttrs (_: lacks) syscallGroupCaps
+  pivotRootSyscalls = {
+    calls = [ "pivot_root" ];
+    cap = "CAP_SYS_ADMIN";
+    userns = true;
+  };
+  privilegedSyscalls = [
+    {
+      calls = [ "@clock" ];
+      cap = "CAP_SYS_TIME";
+    }
+    {
+      calls = [ "@module" ];
+      cap = "CAP_SYS_MODULE";
+    }
+    {
+      calls = [ "@raw-io" ];
+      cap = "CAP_SYS_RAWIO";
+    }
+    {
+      calls = [ "@reboot" ];
+      cap = "CAP_SYS_BOOT";
+    }
+    {
+      calls = [ "@swap" ];
+      cap = "CAP_SYS_ADMIN";
+    }
+    {
+      calls = [
+        "_sysctl"
+        "nfsservctl"
+      ];
+      cap = "CAP_SYS_ADMIN";
+    }
+    {
+      calls = [ "acct" ];
+      cap = "CAP_SYS_PACCT";
+    }
+    {
+      calls = [ "bpf" ];
+      cap = "CAP_BPF";
+    }
+    chrootSyscalls
+    {
+      calls = [ "open_by_handle_at" ];
+      cap = "CAP_DAC_READ_SEARCH";
+    }
+    pivotRootSyscalls
+    {
+      calls = [
+        "setdomainname"
+        "sethostname"
+      ];
+      cap = "CAP_SYS_ADMIN";
+      userns = true;
+    }
+    {
+      calls = [
+        "setgroups"
+        "setgroups32"
+      ];
+      cap = "CAP_SETGID";
+      userns = true;
+    }
+    {
+      calls = [ "vhangup" ];
+      cap = "CAP_SYS_TTY_CONFIG";
+    }
+  ];
+  mountSyscalls = [
+    chrootSyscalls
+    pivotRootSyscalls
+    {
+      calls = [
+        "fsconfig"
+        "fsmount"
+        "fsopen"
+        "fspick"
+        "mount"
+        "mount_setattr"
+        "move_mount"
+        "open_tree_attr"
+        "umount"
+        "umount2"
+      ];
+      cap = "CAP_SYS_ADMIN";
+      userns = true;
+    }
+  ];
+  # The calls of `@privileged` that are not in the table: the kernel also
+  # allows these calls without the capability in some cases, for example a
+  # `chown` to a group of the user, a `setuid` to the current user, or
+  # `fanotify_init` since Linux 5.13. These calls are never denied. When the
+  # filter denies the whole group, the entries after it allow these calls
+  # again; the kernel then makes its usual checks.
+  # Not `@setuid`: it also has `setgroups`, which always needs `CAP_SETGID`.
+  unprivilegedSyscalls = [
+    "@chown"
+    "setfsuid"
+    "setfsuid32"
+    "setresuid"
+    "setresuid32"
+    "setreuid"
+    "setreuid32"
+    "setuid"
+    "setuid32"
+  ]
+  # Not in `@system-service`, so an entry for these calls would add them to
+  # the allow list of the profile.
+  ++ lib.optionals (config.security.profile == null || config.security.profile.otherSystemCalls) [
+    "fanotify_init"
+    "fanotify_mark"
+    "quotactl"
+    "quotactl_fd"
+  ];
+  isDenied = entry: lacks entry.cap && (!(entry.userns or false) || userNamespacesDenied);
+  # The whole group when all its calls are denied, so that a call that a
+  # later systemd adds to the group is also denied. Else the denied calls.
+  denyGroup =
+    group: entries:
+    if lib.all isDenied entries then
+      [ group ]
+    else
+      lib.concatMap (entry: lib.optionals (isDenied entry) entry.calls) entries;
+  denied = lib.unique (
+    denyGroup "@privileged" privilegedSyscalls ++ denyGroup "@mount" mountSyscalls
   );
+  # `capset` is not in the table: it must stay allowed. A process that is not
+  # root loads the filter with `CAP_SYS_ADMIN` when the allow list has
+  # `capget`, `capset` and `prctl`, and then drops its capabilities with
+  # `capset`. A `~capset:EPERM` entry keeps `capset` in the allow list with
+  # an error number, thus this drop fails. A later `capset` entry allows the
+  # call again.
+  deniedSyscalls =
+    map (call: "~${call}:EPERM") denied
+    ++ lib.optionals (lib.elem "@privileged" denied) ([ "capset" ] ++ unprivilegedSyscalls);
   capabilitySettings = lib.optionalAttrs (caps != null) {
     # An empty list writes no line, which systemd reads as all capabilities.
     CapabilityBoundingSet = lib.mkDefault (if caps == [ ] then "" else caps);
