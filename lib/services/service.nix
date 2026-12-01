@@ -164,9 +164,25 @@ in
         - `ProtectKernelModules`: when `CAP_SYS_MODULE` is not `true`.
         - `ProtectKernelLogs`: when `CAP_SYSLOG` is not `true`.
           This also makes `/dev/kmsg` inaccessible, also for writing.
-        - `SystemCallFilter`: denies the `@swap` group when `CAP_SYS_ADMIN` is
-          not `true`, `@reboot` when `CAP_SYS_BOOT` is not `true`, and
-          `@raw-io` when `CAP_SYS_RAWIO` is not `true`.
+        - `SystemCallFilter`: denies each call of the `@privileged` and
+          `@mount` groups when the capability that the call needs is not
+          `true`, for example `@clock` when `CAP_SYS_TIME` is not `true`.
+          `capset` stays allowed, because systemd uses it to drop
+          capabilities after it loads the filter.
+          Some calls stay allowed, because the kernel also allows them
+          without the capability in some cases: `@chown` (for example a
+          `chown` to a group of the user), `setuid` and the related calls
+          (for example to the current user), but not `setgroups`.
+          Without an allow list of system calls (when
+          {option}`security.profile` is `null` or
+          {option}`security.profile.otherSystemCalls` is `true`), also
+          `fanotify_init`, `fanotify_mark`, `quotactl` and `quotactl_fd`.
+          The kernel then makes its usual checks.
+          A process can also make some of these calls in a user namespace
+          that it owns, for example `setuid` and `mount`. These calls are
+          denied only when the process cannot make a user namespace: when
+          {option}`security.profile.namespaces.user` is `false`, or when the
+          system does not allow user namespaces.
           A denied call fails with `EPERM`, as it would without the capability.
           With a system call filter, systemd also sets `NoNewPrivileges` for a
           process that does not run as `root`; the process then cannot get
