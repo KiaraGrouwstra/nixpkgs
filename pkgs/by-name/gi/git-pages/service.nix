@@ -93,7 +93,6 @@ in
 
         StateDirectory = name;
         WorkingDirectory = "%S/${name}";
-        BindReadOnlyPaths = [ configOutPath ];
 
         LoadCredential = lib.optional (cfg.secretFile != null) "secrets.toml:${cfg.secretFile}";
 
