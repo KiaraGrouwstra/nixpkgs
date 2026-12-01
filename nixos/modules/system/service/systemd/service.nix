@@ -148,6 +148,7 @@ let
     RestrictRealtime = lib.mkIf (!profile.realtimeScheduling) (lib.mkDefault true);
     PrivateIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
     RemoveIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
+    UMask = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0077");
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
