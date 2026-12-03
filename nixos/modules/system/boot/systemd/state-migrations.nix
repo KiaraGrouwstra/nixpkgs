@@ -7,6 +7,7 @@
 
 let
   inherit (lib)
+    concatMapStrings
     escapeShellArg
     literalExpression
     mapAttrs'
@@ -107,6 +108,24 @@ let
             Use it for work that is required by
             each upgrade rather than by one particular version, such as running
             the application's own migration tool.
+          '';
+        };
+
+        onAccept = mkOption {
+          type = types.lines;
+          default = "";
+          description = ''
+            Shell commands that `state-migration-accept` runs as root, when
+            the recorded version is newer than {option}`version`. The
+            environment has `MIGRATION_FROM`, the recorded version, and
+            `MIGRATION_TO`. After these commands, the version is recorded as
+            {option}`version`, and the `pre` unit lets the application start.
+            Use it to move the state of the newer version out of the way, for
+            example a data directory that a new upgrade would find and use.
+
+            `state-migration-accept` does not make the state older. Run it
+            only before a restore that replaces the state with a copy that the
+            older version wrote.
           '';
         };
 
@@ -305,6 +324,19 @@ let
 
       read_stamp
 
+      if [ "$PHASE" = accept ]; then
+        if [ -n "$stamped_version" ] && version_lt "$MIGRATION_TO" "$stamped_version"; then
+          MIGRATION_FROM="$stamped_version"
+          export MIGRATION_FROM
+          log "accepting version $MIGRATION_TO over the recorded version $MIGRATION_FROM; a restore must replace the state"
+          ${optionalString (m.onAccept != "") (mkScript "${name}-on-accept" m.onAccept)}
+          write_stamp "$MIGRATION_TO" complete
+        else
+          log "the recorded version is not newer than $MIGRATION_TO; nothing to accept"
+        fi
+        exit 0
+      fi
+
       if [ -z "$stamped_version" ]; then
         ${
           if m.freshInstallTest == null then
@@ -446,6 +478,45 @@ let
     }
   ) enabled;
 
+  # The `accept` phase with the `path` and `environment` of the units.
+  acceptRunner =
+    name: m:
+    pkgs.writeShellScript "${name}-state-migration-accept" ''
+      export PATH=${escapeShellArg (lib.makeBinPath m.path)}"''${PATH:+:$PATH}"
+      ${concatMapStrings (v: "export ${v}=${escapeShellArg (toString m.environment.${v})}\n") (
+        lib.attrNames m.environment
+      )}
+      exec ${runner name m} accept
+    '';
+
+  # Runs the `accept` phase of the given migrations, or of all of them.
+  accept = pkgs.writeShellApplication {
+    name = "state-migration-accept";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      declare -A runners=(
+        ${concatMapStrings (name: "[${escapeShellArg name}]=${acceptRunner name enabled.${name}}\n") (
+          lib.attrNames enabled
+        )}
+      )
+      if [ "$(id -u)" != 0 ]; then
+        echo "state-migration-accept: run it as root" >&2
+        exit 1
+      fi
+      if [ "$#" -eq 0 ]; then
+        set -- "''${!runners[@]}"
+      fi
+      for name in "$@"; do
+        if [ -z "''${runners[$name]:-}" ]; then
+          echo "state-migration-accept: no state migration $name" >&2
+          exit 2
+        fi
+      done
+      for name in "$@"; do
+        "''${runners[$name]}"
+      done
+    '';
+  };
 in
 {
   options.systemd.stateMigrations = mkOption {
@@ -471,6 +542,8 @@ in
   };
 
   config = mkIf (enabled != { }) {
+    environment.systemPackages = [ accept ];
+
     assertions = lib.concatLists (
       lib.mapAttrsToList (name: m: [
         {

@@ -72,6 +72,7 @@ in
         '';
         backup = "cp ${dataFile} $BACKUP/data";
         onUpgrade = lib.mkDefault (record "on-upgrade");
+        onAccept = record "on-accept-$MIGRATION_FROM";
       };
 
       specialisation = {
@@ -320,6 +321,27 @@ in
           # The refusal status, which `RestartPreventExitStatus` keeps from a retry.
           t.assertEqual(exit_status(PRE), 78)
           t.assertEqual(events()[len(before) :], [])
+          t.assertEqual(stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
+
+      with subtest("an accepted downgrade starts the older version"):
+          # A rollback accepts the older version, then restores its state.
+          accept = "/run/booted-system/specialisation/v2/sw/bin/state-migration-accept"
+          before = events()
+          t.assertNotEqual(switch("v2"), 0)
+          machine.succeed(f"{accept} fakeapp")
+          t.assertEqual(events()[len(before) :], ["on-accept-3.0.0"])
+          t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete"})
+          machine.succeed("systemctl start fakeapp-migrate.target")
+          machine.wait_for_unit("fakeapp.service")
+          t.assertEqual(events()[len(before) :], ["on-accept-3.0.0", "app-start-2.0.0"])
+
+      with subtest("control: accept at the recorded version changes nothing"):
+          before = events()
+          machine.succeed(f"{accept}")
+          t.assertEqual(events()[len(before) :], [])
+          t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete"})
+          machine.fail(f"{accept} nosuchapp")
+          t.assertEqual(switch("v3"), 0)
           t.assertEqual(stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
 
       with subtest("skipping a release series is refused"):
