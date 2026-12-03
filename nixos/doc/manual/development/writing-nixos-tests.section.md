@@ -196,6 +196,26 @@ Use the Nix option
 and/or the module [`programs.nix-required-mounts`](#opt-programs.nix-required-mounts.enable) on the host
 to add additional paths to the sandbox.
 
+#### Running tests in Rewind VM {#ssec-nixos-test-rewind}
+
+A machine in [`rewindvms`](#test-opt-rewindvms) runs in [Rewind VM](https://github.com/fzakaria/rewindvm), a deterministic VM.
+The VM boots the system of the machine, and the test script runs as root in that system.
+Each run of the test on the same [`rewind.vm`](#test-opt-rewind.vm) gives the same result, so a test that fails because of a race fails each time.
+Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
+
+```nix
+{
+  rewind.vm.vendor = "intel";
+  rewindvms.machine = {
+    services.openssh.enable = true;
+  };
+}
+```
+
+The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes` and no `containers`.
+The machine has no kernel of its own and no network.
+The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is `rewind.vm.vendor`, the CPU vendor of the builder.
+
 #### Configuring QEMU virtual machines {#ssec-nixos-test-qemu-vms}
 
 Some options are specific to QEMU virtual machines:
