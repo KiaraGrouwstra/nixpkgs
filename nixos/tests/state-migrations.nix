@@ -122,6 +122,17 @@ in
           };
           systemd.services.fakeapp-migrate-pre.unitConfig.StartLimitIntervalSec = 0;
         };
+
+        # A version newer than the approval, and an approval newer than the
+        # version.
+        unapproved.configuration.systemd.stateMigrations.fakeapp = {
+          version = "12.0.0";
+          approvedVersion = "11";
+        };
+        approvedAhead.configuration.systemd.stateMigrations.fakeapp = {
+          version = "12.0.0";
+          approvedVersion = "13";
+        };
       };
     };
 
@@ -375,6 +386,23 @@ in
           t.assertEqual(n_restarts(PRE), 0)
           t.assertEqual(events()[len(before) :], [])
           t.assertEqual(switch("flaky"), 0)
+
+      with subtest("a version newer than the approval is refused"):
+          before = events()
+          t.assertNotEqual(switch("unapproved"), 0)
+          t.assertEqual(exit_status(PRE), 78)
+          t.assertIn("newer than the approved version 11", unit_log(PRE))
+          t.assertEqual(events()[len(before) :], [])
+          t.assertEqual(stamp(), {"version": "10.0.0", "phase": "complete", "previous": "9.0.0"})
+
+      with subtest("control: an approval newer than the version approves it"):
+          before = events()
+          t.assertEqual(switch("approvedAhead"), 0)
+          t.assertEqual(
+              events()[len(before) :],
+              ["on-upgrade", "app-start-12.0.0"],
+          )
+          t.assertEqual(stamp(), {"version": "12.0.0", "phase": "complete", "previous": "10.0.0"})
 
 
       GUARDED_PRE = "guarded-migrate-pre.service"
