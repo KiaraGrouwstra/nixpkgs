@@ -82,47 +82,67 @@ let
       virtualisation.host.pkgs = hostPkgs;
     }
   ];
+  # Settings for a NixOS system that runs without its own kernel, in the
+  # build sandbox or in the VM of Rewind.
+  containerTestModule = (
+    { pkgs, ... }:
+    {
+      key = "container-test";
+
+      # PAM requires setuid and doesn't work in the build sandbox.
+      # https://github.com/NixOS/nix/blob/959c244a1265f4048390f3ad21679219d7b27a99/src/libstore/unix/build/linux-derivation-builder.cc#L63
+      services.openssh.settings.UsePAM = false;
+
+      # Networking for tests is statically configured by default.
+      # dhcpcd times out after blocking for a long time, which slows down tests.
+      # See https://github.com/NixOS/nixpkgs/pull/478109#discussion_r2867570799
+      networking.useDHCP = lib.mkDefault false;
+
+      # Disable Info manual directory generation to prevent build failures.
+      #
+      # Context: 'install-info' (from texinfo) is triggered during system-path
+      # generation to index manuals, but it requires 'gzip' in the $PATH to
+      # decompress them.
+      # When 'networking.useDHCP' is set to false, transitive dependencies
+      # (like dhcpcd or other network tools) that normally pull 'gzip' into
+      # the system environment are removed. This leaves 'install-info'
+      # stranded without 'gzip', causing the 'system-path' derivation to fail.
+      # Since nspawn containers are typically minimal, disabling 'info'
+      # is a cleaner fix than explicitly adding 'gzip' to systemPackages.
+      documentation.info.enable = lib.mkDefault false;
+
+      # Gross, insecure hack to make login work. See above.
+      security.pam.services.login = {
+        text = ''
+          auth sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
+          account sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
+          password sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
+          session sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
+        '';
+      };
+    }
+  );
   baseNspawnOS = baseOS [
     ../../modules/virtualisation/nspawn-container
     config.containerDefaults
-    (
-      { pkgs, ... }:
-      {
-        key = "base-nspawn";
-
-        # PAM requires setuid and doesn't work in the build sandbox.
-        # https://github.com/NixOS/nix/blob/959c244a1265f4048390f3ad21679219d7b27a99/src/libstore/unix/build/linux-derivation-builder.cc#L63
-        services.openssh.settings.UsePAM = false;
-
-        # Networking for tests is statically configured by default.
-        # dhcpcd times out after blocking for a long time, which slows down tests.
-        # See https://github.com/NixOS/nixpkgs/pull/478109#discussion_r2867570799
-        networking.useDHCP = lib.mkDefault false;
-
-        # Disable Info manual directory generation to prevent build failures.
-        #
-        # Context: 'install-info' (from texinfo) is triggered during system-path
-        # generation to index manuals, but it requires 'gzip' in the $PATH to
-        # decompress them.
-        # When 'networking.useDHCP' is set to false, transitive dependencies
-        # (like dhcpcd or other network tools) that normally pull 'gzip' into
-        # the system environment are removed. This leaves 'install-info'
-        # stranded without 'gzip', causing the 'system-path' derivation to fail.
-        # Since nspawn containers are typically minimal, disabling 'info'
-        # is a cleaner fix than explicitly adding 'gzip' to systemPackages.
-        documentation.info.enable = lib.mkDefault false;
-
-        # Gross, insecure hack to make login work. See above.
-        security.pam.services.login = {
-          text = ''
-            auth sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
-            account sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
-            password sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
-            session sufficient ${pkgs.linux-pam}/lib/security/pam_permit.so
-          '';
-        };
-      }
-    )
+    containerTestModule
+  ];
+  baseRewindOS = baseOS [
+    containerTestModule
+    {
+      key = "base-rewind";
+      # The system runs as PID 1 of the VM, with no kernel of its own: the
+      # VM has the kernel of Rewind. The mounts of an nspawn container are
+      # also the mounts that the init of Rewind makes.
+      boot.isNspawnContainer = true;
+      # The driver writes `$out` in the store.
+      boot.nixStoreMountOpts = [
+        "nodev"
+        "nosuid"
+      ];
+      # The VM has no network device.
+      virtualisation.vlans = lib.mkDefault [ ];
+    }
   ];
 
   # TODO (lib): Dedup with run.nix, add to lib/options.nix
@@ -175,6 +195,12 @@ in
       internal = true;
     };
 
+    rewindNode.type = mkOption {
+      type = types.raw;
+      default = baseRewindOS.type;
+      internal = true;
+    };
+
     containers = mkOption {
       type = types.lazyAttrsOf config.container.type;
       default = { };
@@ -194,24 +220,28 @@ in
       readOnly = true;
       internal = true;
       description = ''
-        Basically a merge of [{option}`nodes`](#test-opt-nodes) and [{option}`containers`](#test-opt-containers).
+        Basically a merge of [{option}`nodes`](#test-opt-nodes), [{option}`containers`](#test-opt-containers) and [{option}`rewindvms`](#test-opt-rewindvms).
 
-        This ensures that there are no name collisions between nodes and containers.
+        This ensures that there are no name collisions between these machines.
       '';
       default =
         let
-          overlappingNames = lib.intersectLists (lib.attrNames config.nodes) (
-            lib.attrNames config.containers
+          kinds = {
+            inherit (config) nodes containers rewindvms;
+          };
+          kindsOf = name: lib.attrNames (lib.filterAttrs (_: machines: machines ? ${name}) kinds);
+          overlaps = lib.filter (name: lib.length (kindsOf name) > 1) (
+            lib.concatMap lib.attrNames (lib.attrValues kinds)
           );
         in
-        lib.throwIfNot (overlappingNames == [ ])
-          "The following names are used in both `nodes` and `containers`: ${lib.concatStringsSep ", " overlappingNames}"
-          (config.nodes // config.containers);
+        lib.throwIfNot (overlaps == [ ])
+          "The following names are used in more than one of `nodes`, `containers` and `rewindvms`: ${lib.concatStringsSep ", " (lib.unique overlaps)}"
+          (config.nodes // config.containers // config.rewindvms);
     };
 
     defaults = mkOption {
       description = ''
-        NixOS configuration that is applied to all [{option}`nodes`](#test-opt-nodes) and [{option}`containers`](#test-opt-containers).
+        NixOS configuration that is applied to all [{option}`nodes`](#test-opt-nodes), [{option}`containers`](#test-opt-containers) and [{option}`rewindvms`](#test-opt-rewindvms).
       '';
       type = types.deferredModule;
       default = { };
@@ -235,7 +265,7 @@ in
 
     extraBaseModules = mkOption {
       description = ''
-        NixOS configuration that, like [{option}`defaults`](#test-opt-defaults), is applied to all [{option}`nodes`](#test-opt-nodes) and [{option}`containers`](#test-opt-containers) and can not be undone with [`specialisation.<name>.inheritParentConfig`](https://search.nixos.org/options?show=specialisation.%3Cname%3E.inheritParentConfig&from=0&size=50&sort=relevance&type=packages&query=specialisation).
+        NixOS configuration that, like [{option}`defaults`](#test-opt-defaults), is applied to all [{option}`nodes`](#test-opt-nodes), [{option}`containers`](#test-opt-containers) and [{option}`rewindvms`](#test-opt-rewindvms) and can not be undone with [`specialisation.<name>.inheritParentConfig`](https://search.nixos.org/options?show=specialisation.%3Cname%3E.inheritParentConfig&from=0&size=50&sort=relevance&type=packages&query=specialisation).
       '';
       type = types.deferredModule;
       default = { };
