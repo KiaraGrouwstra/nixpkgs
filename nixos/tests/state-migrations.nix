@@ -72,6 +72,7 @@ in
         '';
         backup = "cp ${dataFile} $BACKUP/data";
         onUpgrade = lib.mkDefault (record "on-upgrade");
+        onUpgradePost = record "on-upgrade-post";
       };
 
       specialisation = {
@@ -212,6 +213,7 @@ in
     # python
     ''
       PRE = "fakeapp-migrate-pre.service"
+      POST = "fakeapp-migrate-post.service"
 
 
       def switch(name: str, node=machine) -> int:
@@ -226,7 +228,7 @@ in
           # One transaction, so that systemctl waits for the application too.
           # Restarting the pre unit on its own bounces the application anyway,
           # via the Requires= the module installs, but asynchronously.
-          machine.succeed(f"systemctl restart {PRE} fakeapp.service")
+          machine.succeed(f"systemctl restart {PRE} fakeapp.service {POST}")
 
 
       def events() -> list[str]:
@@ -256,11 +258,14 @@ in
 
       machine.wait_for_unit("multi-user.target")
       machine.wait_for_unit("fakeapp.service")
+      machine.wait_for_unit(POST)
 
       with subtest("fresh installation"):
           t.assertEqual(events(), ["fresh", "app-start-1.0.0"])
           t.assertEqual(stamp(), {"version": "1.0.0", "phase": "complete"})
           t.assertEqual(machine.succeed("cat ${dataFile}").strip(), "seeded")
+          # The post phase has nothing to do on a fresh install.
+          t.assertIn("state is already at version 1.0.0", unit_log(POST))
 
       with subtest("unchanged version is a no-op"):
           before = events()
@@ -269,30 +274,31 @@ in
           # Only the application restart the transaction asked for.
           t.assertEqual(events()[len(before) :], ["app-start-1.0.0"])
 
-      with subtest("an upgrade runs its hook before the restart"):
+      with subtest("an upgrade runs its hooks around the restart"):
           before = events()
           t.assertEqual(switch("v2"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["on-upgrade", "app-start-2.0.0"],
+              ["on-upgrade", "app-start-2.0.0", "on-upgrade-post"],
           )
           t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
 
       with subtest("backup was taken"):
           t.assertEqual(machine.succeed("cat ${stateDir}/backup/upgrade-2.0.0/data").strip(), "seeded")
 
-      with subtest("re-running the migration changes nothing"):
+      with subtest("re-running either phase changes nothing"):
           before = events()
           restart_all()
+          machine.succeed(f"systemctl restart {POST}")
           t.assertEqual(events()[len(before) :], ["app-start-2.0.0"])
           t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
 
-      with subtest("the next upgrade runs its hook again"):
+      with subtest("the next upgrade runs its hooks again"):
           before = events()
           t.assertEqual(switch("v3"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["on-upgrade", "app-start-3.0.0"],
+              ["on-upgrade", "app-start-3.0.0", "on-upgrade-post"],
           )
           t.assertEqual(stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
 
@@ -336,7 +342,7 @@ in
           t.assertEqual(switch("bigJump"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["on-upgrade", "app-start-9.0.0"],
+              ["on-upgrade", "app-start-9.0.0", "on-upgrade-post"],
           )
           t.assertEqual(stamp(), {"version": "9.0.0", "phase": "complete", "previous": "3.0.0"})
 
@@ -360,7 +366,7 @@ in
           t.assertEqual(switch("flaky"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["flake", "on-upgrade", "app-start-10.0.0"],
+              ["flake", "on-upgrade", "app-start-10.0.0", "on-upgrade-post"],
           )
           t.assertEqual(n_restarts(PRE), 1)
           t.assertEqual(stamp(), {"version": "10.0.0", "phase": "complete", "previous": "9.0.0"})

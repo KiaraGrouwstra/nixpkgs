@@ -26,13 +26,13 @@ let
   enabled = lib.filterAttrs (_: m: m.enable) cfg;
 
   migrationType = types.submodule (
-    { name, ... }:
+    { name, config, ... }:
     {
       options = {
         units = mkOption {
           type = types.listOf types.str;
           readOnly = true;
-          default = [ "${name}-migrate-pre" ];
+          default = [ "${name}-migrate-pre" ] ++ lib.optional (hasPost config) "${name}-migrate-post";
           defaultText = lib.literalMD "the names of the services that this entry makes";
           description = ''
             The names of the services that this entry makes when it is enabled.
@@ -110,6 +110,14 @@ let
           '';
         };
 
+        onUpgradePost = mkOption {
+          type = types.lines;
+          default = "";
+          description = ''
+            Counterpart of {option}`onUpgrade` for the `post` phase.
+          '';
+        };
+
         backup = mkOption {
           type = types.lines;
           default = "";
@@ -158,7 +166,7 @@ let
           description = ''
             Application units that must not start until the `pre` phase has
             succeeded. They gain `Requires=` on the `pre` unit, so a failed
-            migration keeps them stopped.
+            migration keeps them stopped, and `Wants=` on the `post` unit.
             `<name>-migrate.target` wants them.
           '';
           example = [ "phpfpm-pixelfed.service" ];
@@ -168,7 +176,7 @@ let
           type = types.listOf types.str;
           default = [ ];
           description = ''
-            Units the generated unit is ordered after, such as whatever
+            Units both generated units are ordered after, such as whatever
             prepares the application's configuration file.
           '';
         };
@@ -176,7 +184,7 @@ let
         requires = mkOption {
           type = types.listOf types.str;
           default = [ ];
-          description = "Units the generated unit depends on.";
+          description = "Units both generated units depend on.";
         };
 
         backupDir = mkOption {
@@ -194,7 +202,7 @@ let
           type = types.attrs;
           default = { };
           description = ''
-            Extra service configuration for the generated unit. `Type`,
+            Extra service configuration for both generated units. `Type`,
             `RemainAfterExit`, `RestartPreventExitStatus` and `ExecStart` are
             set by this module.
           '';
@@ -203,7 +211,7 @@ let
         path = mkOption {
           type = types.listOf (types.either types.package types.str);
           default = [ ];
-          description = "Packages added to `PATH` for the generated unit.";
+          description = "Packages added to `PATH` for both generated units.";
         };
 
         environment = mkOption {
@@ -217,7 +225,7 @@ let
             )
           );
           default = { };
-          description = "Environment variables set for the generated unit.";
+          description = "Environment variables set for both generated units.";
         };
       };
     }
@@ -228,6 +236,8 @@ let
   runnerPath = lib.makeBinPath [ pkgs.coreutils ];
 
   mkScript = name: text: pkgs.writeShellScript name ("set -e\n" + text);
+
+  hasPost = m: m.onUpgradePost != "";
 
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
@@ -240,7 +250,7 @@ let
     ''}
   '';
 
-  # One script for all phases; the phase is the sole argument.
+  # One script for both units; the phase is the sole argument.
   runner =
     name: m:
     pkgs.writeShellScript "${name}-state-migration" ''
@@ -300,7 +310,7 @@ let
       # `onUpgrade`, from `FROM` to `MIGRATION_TO`.
       run_upgrade() {
         ${optionalString (m.onUpgrade != "") (mkScript "${name}-on-upgrade" m.onUpgrade)}
-        write_stamp "$MIGRATION_TO" complete "$FROM"
+        write_stamp "$MIGRATION_TO" ${if hasPost m then "pre" else "complete"} "$FROM"
       }
 
       read_stamp
@@ -338,6 +348,17 @@ let
           log "state is already at version $MIGRATION_TO"
           exit 0
         fi
+        if [ "$PHASE" = pre ]; then
+          log "pre phase for version $MIGRATION_TO already completed"
+          exit 0
+        fi
+        FROM="$stamped_previous"
+        MIGRATION_FROM="$FROM"
+        export MIGRATION_FROM
+        log "running post-deploy migrations from $FROM to $MIGRATION_TO"
+        ${optionalString (m.onUpgradePost != "") (mkScript "${name}-on-upgrade-post" m.onUpgradePost)}
+        write_stamp "$MIGRATION_TO" complete "$FROM"
+        exit 0
       fi
 
       if version_lt "$MIGRATION_TO" "$stamped_version"; then
@@ -362,9 +383,13 @@ let
       fi
 
       if [ "$stamped_phase" != complete ]; then
-        log "$STATE_FILE records the unknown phase $stamped_phase; refusing to migrate to $MIGRATION_TO"
-        log "fix $STATE_FILE by hand"
+        log "the upgrade to $stamped_version never finished its post-deploy phase; refusing to upgrade to $MIGRATION_TO on top of it"
+        log "redeploy version $stamped_version to retry it, or fix $STATE_FILE by hand"
         exit ${toString refusalStatus}
+      fi
+
+      if [ "$PHASE" = post ]; then
+        exit 0
       fi
 
       FROM="$stamped_version"
@@ -424,6 +449,19 @@ let
     )
   ) enabled;
 
+  postUnits = mapAttrs' (
+    name: m:
+    nameValuePair "${name}-migrate-post" (
+      lib.recursiveUpdate (commonUnit name m "post") {
+        description = "State migrations for ${name} (post-deploy)";
+        wantedBy = m.before ++ [ "multi-user.target" ];
+        after = m.after ++ [ "${name}-migrate-pre.service" ] ++ m.before;
+        requires = m.requires ++ [ "${name}-migrate-pre.service" ];
+        serviceConfig.ExecStart = "${runner name m} post";
+      }
+    )
+  ) (lib.filterAttrs (_: hasPost) enabled);
+
   # A stop of the `pre` unit stops the units that require it, and a refusal
   # keeps them stopped: systemd discards their start jobs with result
   # `dependency`, and nothing queues them again. Each
@@ -442,6 +480,7 @@ let
       wants = [
         "${name}-migrate-pre.service"
       ]
+      ++ lib.optional (hasPost m) "${name}-migrate-post.service"
       ++ m.before;
     }
   ) enabled;
@@ -456,7 +495,8 @@ in
       that was deployed last to the version being deployed now, keyed on the
       application's own version.
 
-      Each entry generates a `<name>-migrate-pre.service`. It is
+      Each entry generates a `<name>-migrate-pre.service` and, when any `post`
+      work is declared, a `<name>-migrate-post.service`. Both are
       `Type=oneshot`, so the units listed in {option}`before` are genuinely
       held back until the pre-deploy phase has exited. A
       `<name>-migrate.target` wants these units, so that a switch starts them
@@ -480,7 +520,7 @@ in
       ]) enabled
     );
 
-    systemd.services = preUnits;
+    systemd.services = preUnits // postUnits;
     systemd.targets = targets;
   };
 }
