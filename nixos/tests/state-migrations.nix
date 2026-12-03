@@ -2,7 +2,7 @@
 
 # Exercises systemd.stateMigrations against fake applications whose only state
 # is a data file and an append-only event log. Every assertion reads the event
-# log, so a hook that is expected not to run is proven absent from a log that
+# log, so a step that is expected not to run is proven absent from a log that
 # another subtest shows it can be present in.
 
 let
@@ -70,22 +70,65 @@ in
           ${record "fresh"}
           echo seeded > ${dataFile}
         '';
-        backup = "cp ${dataFile} $BACKUP/data";
-        onUpgrade = lib.mkDefault (record "on-upgrade");
+        onUpgrade = record "on-upgrade";
         onUpgradePost = record "on-upgrade-post";
+
+        steps = [
+          {
+            version = "1.5.0";
+            description = "first reshape";
+            script = record "step-1.5.0-pre";
+          }
+          {
+            version = "2.0.0";
+            description = "second reshape";
+            script = record "step-2.0.0-pre";
+            backup = "cp ${dataFile} $BACKUP/data";
+            restore = "cp $BACKUP/data ${dataFile}";
+          }
+          {
+            version = "2.0.0";
+            description = "second reshape, post-deploy half";
+            phase = "post";
+            script = record "step-2.0.0-post";
+          }
+          {
+            version = "3.0.0";
+            description = "third reshape";
+            script = record "step-3.0.0-pre";
+          }
+          {
+            version = "3.0.0";
+            description = "third reshape, post-deploy half";
+            phase = "post";
+            script = record "step-3.0.0-post";
+          }
+        ];
       };
 
       specialisation = {
         v2.configuration.systemd.stateMigrations.fakeapp.version = "2.0.0";
         v3.configuration.systemd.stateMigrations.fakeapp.version = "3.0.0";
 
-        # An upgrade that fails.
+        # A step that fails after having damaged the data it backed up.
         failing.configuration.systemd.stateMigrations.fakeapp = {
           version = "4.0.0";
-          onUpgrade = ''
-            ${record "on-upgrade-fail"}
-            exit 7
-          '';
+          steps = [
+            {
+              version = "4.0.0";
+              description = "deliberately broken";
+              script = ''
+                ${record "step-4.0.0-pre"}
+                echo corrupted > ${dataFile}
+                exit 7
+              '';
+              backup = "cp ${dataFile} $BACKUP/data";
+              restore = ''
+                cp $BACKUP/data ${dataFile}
+                ${record "restore-4.0.0"}
+              '';
+            }
+          ];
         };
 
         # 3.0.0 -> 9.0.0 skips whole major release series.
@@ -97,19 +140,25 @@ in
         # Control for `skipping`: the same jump without a skip limit.
         bigJump.configuration.systemd.stateMigrations.fakeapp.version = "9.0.0";
 
-        # An upgrade that fails on its first run only, as a run before a
+        # A step that fails on its first run only, as a run before a
         # credential is there does, with the retry that the apps use.
         flaky.configuration = {
           systemd.stateMigrations.fakeapp = {
             version = "10.0.0";
-            onUpgrade = ''
-              if [ ! -e ${stateDir}/flaked ]; then
-                touch ${stateDir}/flaked
-                ${record "flake"}
-                exit 1
-              fi
-              ${record "on-upgrade"}
-            '';
+            steps = [
+              {
+                version = "10.0.0";
+                description = "fails once";
+                script = ''
+                  if [ ! -e ${stateDir}/flaked ]; then
+                    touch ${stateDir}/flaked
+                    ${record "step-10.0.0-flake"}
+                    exit 1
+                  fi
+                  ${record "step-10.0.0-pre"}
+                '';
+              }
+            ];
             serviceConfig = retry;
           };
           systemd.services.fakeapp-migrate-pre.unitConfig.StartLimitIntervalSec = 0;
@@ -264,7 +313,7 @@ in
           t.assertEqual(events(), ["fresh", "app-start-1.0.0"])
           t.assertEqual(stamp(), {"version": "1.0.0", "phase": "complete"})
           t.assertEqual(machine.succeed("cat ${dataFile}").strip(), "seeded")
-          # The post phase has nothing to do on a fresh install.
+          # No post steps are in range on a fresh install.
           t.assertIn("state is already at version 1.0.0", unit_log(POST))
 
       with subtest("unchanged version is a no-op"):
@@ -274,17 +323,24 @@ in
           # Only the application restart the transaction asked for.
           t.assertEqual(events()[len(before) :], ["app-start-1.0.0"])
 
-      with subtest("an upgrade runs its hooks around the restart"):
+      with subtest("upgrade runs exactly the in-range steps, bracketing the restart"):
           before = events()
           t.assertEqual(switch("v2"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["on-upgrade", "app-start-2.0.0", "on-upgrade-post"],
+              [
+                  "step-1.5.0-pre",
+                  "step-2.0.0-pre",
+                  "on-upgrade",
+                  "app-start-2.0.0",
+                  "step-2.0.0-post",
+                  "on-upgrade-post",
+              ],
           )
           t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
 
       with subtest("backup was taken"):
-          t.assertEqual(machine.succeed("cat ${stateDir}/backup/upgrade-2.0.0/data").strip(), "seeded")
+          t.assertEqual(machine.succeed("cat ${stateDir}/backup/2.0.0/data").strip(), "seeded")
 
       with subtest("re-running either phase changes nothing"):
           before = events()
@@ -293,24 +349,34 @@ in
           t.assertEqual(events()[len(before) :], ["app-start-2.0.0"])
           t.assertEqual(stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
 
-      with subtest("the next upgrade runs its hooks again"):
+      with subtest("the next upgrade skips the steps it has already passed"):
           before = events()
           t.assertEqual(switch("v3"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["on-upgrade", "app-start-3.0.0", "on-upgrade-post"],
+              [
+                  "step-3.0.0-pre",
+                  "on-upgrade",
+                  "app-start-3.0.0",
+                  "step-3.0.0-post",
+                  "on-upgrade-post",
+              ],
           )
+          t.assertEqual(events().count("step-1.5.0-pre"), 1)
+          t.assertEqual(events().count("step-2.0.0-pre"), 1)
+          t.assertEqual(events().count("step-2.0.0-post"), 1)
           t.assertEqual(stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
 
-      with subtest("a failing upgrade stops the app"):
+      with subtest("a failing step is restored from its backup and stops the app"):
           before = events()
           t.assertNotEqual(switch("failing"), 0)
-          t.assertEqual(events()[len(before) :], ["on-upgrade-fail"])
+          t.assertEqual(events()[len(before) :], ["step-4.0.0-pre", "restore-4.0.0"])
+          t.assertEqual(machine.succeed("cat ${dataFile}").strip(), "seeded")
           machine.succeed(f"systemctl is-failed {PRE}")
           machine.fail("systemctl is-active fakeapp.service")
           t.assertEqual(stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
           # Not the refusal status, so `Restart=on-failure` still retries it.
-          t.assertEqual(exit_status(PRE), 7)
+          t.assertEqual(exit_status(PRE), 1)
 
       with subtest("recovering by redeploying the version that is on disk"):
           before = events()
@@ -366,7 +432,13 @@ in
           t.assertEqual(switch("flaky"), 0)
           t.assertEqual(
               events()[len(before) :],
-              ["flake", "on-upgrade", "app-start-10.0.0", "on-upgrade-post"],
+              [
+                  "step-10.0.0-flake",
+                  "step-10.0.0-pre",
+                  "on-upgrade",
+                  "app-start-10.0.0",
+                  "on-upgrade-post",
+              ],
           )
           t.assertEqual(n_restarts(PRE), 1)
           t.assertEqual(stamp(), {"version": "10.0.0", "phase": "complete", "previous": "9.0.0"})

@@ -7,7 +7,9 @@
 
 let
   inherit (lib)
+    concatMapStrings
     escapeShellArg
+    filter
     literalExpression
     mapAttrs'
     mkIf
@@ -24,6 +26,74 @@ let
   refusalStatus = 78;
 
   enabled = lib.filterAttrs (_: m: m.enable) cfg;
+
+  stepType = types.submodule {
+    options = {
+      version = mkOption {
+        type = types.str;
+        description = ''
+          Application version this step migrates *to*. The step runs when the
+          recorded version is older than this and the version being deployed is
+          this one or newer.
+        '';
+        example = "4.4.0";
+      };
+
+      description = mkOption {
+        type = types.str;
+        default = "";
+        description = ''
+          Human-readable summary of what the step does. Written to the journal
+          before the step runs.
+        '';
+      };
+
+      phase = mkOption {
+        type = types.enum [
+          "pre"
+          "post"
+        ];
+        default = "pre";
+        description = ''
+          Whether the step runs before the application units are (re)started
+          (`pre`) or after (`post`).
+
+          Note that a `post` step must not assume the application is already
+          serving traffic: an ordering dependency on a `Type=simple` unit is
+          satisfied as soon as that unit forks, not once it is ready.
+        '';
+      };
+
+      script = mkOption {
+        type = types.lines;
+        description = ''
+          Shell commands performing the migration. Run as a separate script
+          with `set -e`, so any failing command aborts the step.
+        '';
+      };
+
+      backup = mkOption {
+        type = types.lines;
+        default = "";
+        description = ''
+          Shell commands run immediately before {option}`script`, meant to save
+          whatever {option}`script` is about to change. The directory to write
+          to is passed in the `BACKUP` environment variable; it is created
+          empty beforehand.
+        '';
+      };
+
+      restore = mkOption {
+        type = types.lines;
+        default = "";
+        description = ''
+          Shell commands run when {option}`script` fails, meant to undo it from
+          the contents of `BACKUP`. The migration is aborted afterwards either
+          way.
+        '';
+      };
+    };
+  };
 
   migrationType = types.submodule (
     { name, config, ... }:
@@ -95,7 +165,7 @@ let
           default = "";
           description = ''
             Shell commands initialising a brand-new installation. Run instead
-            of {option}`onUpgrade`, in the `pre` phase.
+            of {option}`steps` and {option}`onUpgrade`, in the `pre` phase.
           '';
         };
 
@@ -103,8 +173,8 @@ let
           type = types.lines;
           default = "";
           description = ''
-            Shell commands run on every version increase, in the `pre` phase.
-            Use it for work that is required by
+            Shell commands run on every version increase, in the `pre` phase
+            after all in-range `pre` steps. Use it for work that is required by
             each upgrade rather than by one particular version, such as running
             the application's own migration tool.
           '';
@@ -114,7 +184,8 @@ let
           type = types.lines;
           default = "";
           description = ''
-            Counterpart of {option}`onUpgrade` for the `post` phase.
+            Counterpart of {option}`onUpgrade` for the `post` phase, run after
+            all in-range `post` steps.
           '';
         };
 
@@ -122,11 +193,21 @@ let
           type = types.lines;
           default = "";
           description = ''
-            Shell commands run once per upgrade, in the `pre` phase before
-            {option}`onUpgrade`. The directory to write to is
+            Shell commands run once per upgrade, in the `pre` phase before any
+            step and before {option}`onUpgrade`. The directory to write to is
             passed in the `BACKUP` environment variable; it is created empty
             beforehand. The backup is there for the operator, and a retry of a
             failed upgrade makes it again.
+          '';
+        };
+
+        steps = mkOption {
+          type = types.listOf stepType;
+          default = [ ];
+          description = ''
+            Version-keyed migration steps. Within a phase they run in the order
+            they are declared, and only those whose {option}`version` lies
+            above the recorded version and at or below {option}`version`.
           '';
         };
 
@@ -192,7 +273,8 @@ let
           default = "/var/lib/nixos/state-migrations/${name}";
           defaultText = literalExpression ''"/var/lib/nixos/state-migrations/''${name}"'';
           description = ''
-            Directory under which {option}`backup` writes. It must be on persistent storage rather than a tmpfs, and
+            Directory under which {option}`backup` and {option}`steps.*.backup`
+            write. It must be on persistent storage rather than a tmpfs, and
             writable by the user the migration units run as. Only created when
             a backup is actually declared.
           '';
@@ -237,7 +319,40 @@ let
 
   mkScript = name: text: pkgs.writeShellScript name ("set -e\n" + text);
 
-  hasPost = m: m.onUpgradePost != "";
+  renderStep =
+    name: m: step:
+    let
+      slug = "${name}-${lib.replaceStrings [ "." ] [ "_" ] step.version}-${step.phase}";
+      backupPath = "${m.backupDir}/${step.version}";
+    in
+    ''
+      if in_range ${escapeShellArg step.version}; then
+        log ${escapeShellArg "running step ${step.version}${optionalString (step.description != "") ": ${step.description}"}"}
+        ${optionalString (step.backup != "") ''
+          BACKUP=${escapeShellArg backupPath}
+          export BACKUP
+          rm -rf "$BACKUP"
+          mkdir -p "$BACKUP"
+          ${mkScript "${slug}-backup" step.backup}
+        ''}
+        if ${mkScript "${slug}-up" step.script}; then
+          log ${escapeShellArg "step ${step.version} succeeded"}
+        else
+          log ${escapeShellArg "step ${step.version} FAILED"}
+          ${optionalString (step.restore != "") ''
+            log ${escapeShellArg "restoring from ${backupPath}"}
+            ${mkScript "${slug}-restore" step.restore}
+          ''}
+          exit 1
+        fi
+      fi
+    '';
+
+  renderPhase =
+    name: m: phase:
+    concatMapStrings (renderStep name m) (filter (s: s.phase == phase) m.steps);
+
+  hasPost = m: m.onUpgradePost != "" || lib.any (s: s.phase == "post") m.steps;
 
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
@@ -274,6 +389,12 @@ let
           [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
       }
 
+      # True when $1 is newer than what is recorded and not newer than the
+      # version being deployed.
+      in_range() {
+        version_lt "$FROM" "$1" && ! version_lt "$MIGRATION_TO" "$1"
+      }
+
       # Leading numeric run of the Nth dot-separated field, 0 when absent.
       version_field() {
         local f
@@ -307,8 +428,9 @@ let
         mv -f "$STATE_FILE.tmp" "$STATE_FILE"
       }
 
-      # `onUpgrade`, from `FROM` to `MIGRATION_TO`.
+      # The `pre` steps and `onUpgrade`, from `FROM` to `MIGRATION_TO`.
       run_upgrade() {
+        ${renderPhase name m "pre"}
         ${optionalString (m.onUpgrade != "") (mkScript "${name}-on-upgrade" m.onUpgrade)}
         write_stamp "$MIGRATION_TO" ${if hasPost m then "pre" else "complete"} "$FROM"
       }
@@ -356,6 +478,7 @@ let
         MIGRATION_FROM="$FROM"
         export MIGRATION_FROM
         log "running post-deploy migrations from $FROM to $MIGRATION_TO"
+        ${renderPhase name m "post"}
         ${optionalString (m.onUpgradePost != "") (mkScript "${name}-on-upgrade-post" m.onUpgradePost)}
         write_stamp "$MIGRATION_TO" complete "$FROM"
         exit 0
