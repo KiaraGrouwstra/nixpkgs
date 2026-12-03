@@ -8,23 +8,22 @@
   ...
 }:
 let
-  inherit (lib) mkOption;
   inherit (config.contracts) arithmetic;
 in
 {
   _class = "service";
   imports = [ ./arithmetic-contract.nix ];
-  options.arithmetic = mkOption {
-    description = "Arithmetic contract instances fulfilled by this increment provider.";
-    default = arithmetic.providerRequests.increment;
-    type = arithmetic.mkProviderType {
+  options.arithmetic =
+    arithmetic.mkProviderOption "increment" {
       fulfill =
         { value }:
         {
           value = value + 1;
         };
+    }
+    // {
+      description = "Arithmetic contract instances fulfilled by this increment provider.";
     };
-  };
   config = {
     contracts.arithmetic.providers.increment.module = options.arithmetic;
     process.argv = [ "/run/current-system/sw/bin/true" ];

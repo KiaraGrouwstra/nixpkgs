@@ -72,26 +72,22 @@ A provider implements `mkProviderType` and registers itself under `contracts.<ty
   ...
 }:
 let
-  inherit (lib.contracts) fileSecrets;
+  inherit (lib.contract.forModule config) fileSecrets;
 in
 {
   options.testing.hardcoded-secret = lib.mkOption {
     type = lib.types.submodule {
-      options.fileSecrets = lib.mkOption {
-        default = config.contracts.fileSecrets.providerRequests.hardcoded-secret;
-        defaultText = lib.literalExpression "config.contracts.fileSecrets.providerRequests.hardcoded-secret";
-        type = fileSecrets.mkProviderType {
-          overrides.request = {
-            owner.default = "root";
-            group.default = "root";
-          };
-          providerOptions.content = lib.mkOption { type = lib.types.str; };
-          fulfill' =
-            { name, ... }:
-            {
-              path = "/run/hardcodedsecrets/${name}";
-            };
+      options.fileSecrets = fileSecrets.mkProviderOption "hardcoded-secret" {
+        overrides.request = {
+          owner.default = "root";
+          group.default = "root";
         };
+        providerOptions.content = lib.mkOption { type = lib.types.str; };
+        fulfill' =
+          { name, ... }:
+          {
+            path = "/run/hardcodedsecrets/${name}";
+          };
       };
     };
   };

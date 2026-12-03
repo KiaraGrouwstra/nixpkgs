@@ -38,24 +38,8 @@ in
           type = str;
           default = "/run/hardcodedsecrets";
         };
-        ${contract} = mkOption {
-          description = ''
-            Instances of the fileSecrets contract, including secret content and contract request/result.
-          '';
-          example = lib.literalExpression ''
-            {
-              my.secret = {
-                request = {
-                  owner = "me";
-                  mode = "0400";
-                };
-                content = "My Secret";
-              };
-            }
-          '';
-          default = config.contracts.${contract}.providerRequests.${providerName};
-          defaultText = lib.literalExpression "config.contracts.${contract}.providerRequests.${providerName}";
-          type = fileSecrets.mkProviderType {
+        ${contract} =
+          fileSecrets.mkProviderOption providerName {
             overrides.request = {
               owner.default = "root";
               group.default = "root";
@@ -73,8 +57,23 @@ in
               {
                 path = "${hardcoded-secret.config.directory}/${name}";
               };
+          }
+          // {
+            description = ''
+              Instances of the fileSecrets contract, including secret content and contract request/result.
+            '';
+            example = lib.literalExpression ''
+              {
+                my.secret = {
+                  request = {
+                    owner = "me";
+                    mode = "0400";
+                  };
+                  content = "My Secret";
+                };
+              }
+            '';
           };
-        };
       };
     });
   };

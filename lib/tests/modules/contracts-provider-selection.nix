@@ -66,16 +66,28 @@ in
     # identical second definition; `mergeableRaw`'s `mergeEqualOption` collapses.
 
     # 1. duplicate agree: both route `x` to `increment`.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
 
     # 2. distinct thunks agree: two references built independently (each its own
     # `module.value` thunk) still collapse -- the merge fires at the scalar
     # sub-leaves under `nestedAttrsOf` recursion, where identical references are
     # equal. This is the real combined-node case a byte-identity check would
     # spuriously reject.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module;
+      };
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module;
+      };
+    })
 
     # 3. genuine conflict: two DIFFERENT providers at one leaf still throws -- the
     # merge tolerates agreement, not disagreement. The conflict is on `module.loc`
@@ -83,12 +95,34 @@ in
     # triggers it. Asserted by demanding that path directly (not via an exposed
     # `attrsOf`-typed attr, whose type check would force the error into unrelated
     # assertions) -- same isolation pattern as `noProvider`'s `unrouted`.
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment; })
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double; })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double;
+    })
   ];
 
   options.services.increment.arithmetic = mkProvider (v: v + 1);
   options.services.double.arithmetic = mkProvider (v: v * 2);
+
+  # `mkProviderOption` declares the provider option with its `providerRequests`
+  # slice as the default, so the provider needs no wiring in `config`.
+  options.services.triple.arithmetic =
+    (lib.contract.forModule config).helper.mkProviderOption "triple"
+      {
+        fulfill =
+          { value }:
+          {
+            value = value * 3;
+          };
+      };
+  # A name that is not in `providers` throws when the default is read.
+  options.services.missing.arithmetic =
+    (lib.contract.forModule config).helper.mkProviderOption "missing"
+      {
+        fulfill = _: { value = 0; };
+      };
 
   options.result = mkOption {
     type = types.attrsOf types.int;
@@ -109,6 +143,7 @@ in
     # still throws on a genuine conflict.
     contractDefinitions.dupAgree = arithmeticInterface;
     contractDefinitions.dupConflict = arithmeticInterface;
+    contractDefinitions.helper = arithmeticInterface;
 
     # -- Providers: feed requests, compute results --
 
@@ -125,6 +160,9 @@ in
     # Register providers.
     contracts.by.providers.increment.module = options.services.increment.arithmetic;
     contracts.by.providers.double.module = options.services.double.arithmetic;
+    contracts.helper.providers.triple.module = options.services.triple.arithmetic;
+    contracts.helper.defaultProvider = config.contracts.helper.providers.triple;
+    contracts.helper.want.consumer.x.request.value = 5;
     # `noProvider` gets a registered provider but no `defaultProvider`, so its
     # leaves are only routed by explicit `instances` overrides.
     contracts.noProvider.providers.increment.module = options.services.increment.arithmetic;
@@ -178,6 +216,7 @@ in
       # duplicate agree: two modules routing `x` to `increment` collapse; the
       # single surviving route resolves (5 + 1 = 6).
       dupAgree = config.contracts.dupAgree.results.consumer.x.value;
+      helper = config.contracts.helper.results.consumer.x.value;
       # distinct thunks agree: independently-built references still collapse.
       dupAgreeThunks = config.contracts.dupAgree.results.consumer.thunky.value;
     };

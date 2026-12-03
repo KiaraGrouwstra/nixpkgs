@@ -920,6 +920,9 @@ checkConfigOutput '^"instance,slow"$' config.routed.increment ./contracts-provid
 checkConfigOutput '^"fast"$' config.routed.double ./contracts-provider-selection.nix
 # the routed slice mirrors `requests`, so request values survive
 checkConfigOutput '^"5"$' config.routed.incrementValue ./contracts-provider-selection.nix
+# `mkProviderOption`: the default is the provider's routed slice
+checkConfigOutput '^15$' config.result.helper ./contracts-provider-selection.nix
+checkConfigError 'provider .missing. is not registered' config.services.missing.arithmetic ./contracts-provider-selection.nix
 
 # contracts: deployer write at a `providerOptions` leaf must not mask consumer wants
 # (regression for the `_requests` re-application at `mkDefault` in mkProviderType).

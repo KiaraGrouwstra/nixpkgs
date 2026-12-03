@@ -669,6 +669,59 @@ in
                     readOnly = true;
                     default = args: contractType._mkProviderType (args // { _requests = contract.config.requests; });
                   };
+                  mkProviderOption = mkOption {
+                    description = ''
+                      Make the option that holds the instances of one provider
+                      of the ${contractName} contract. In modules subject to the
+                      sandbox of the NixOS manual build, use
+                      `(lib.contract.forModule config).${contractName}.mkProviderOption`.
+
+                      The option gets:
+
+                      - `type`: `mkProviderType typeArgs`.
+                      - `default`: `providerRequests.<provider>`, the requests
+                        routed to this provider. Evaluation fails if
+                        `providers.<provider>` is not registered.
+                      - `defaultText`: the expression for that default.
+
+                      Add other option attributes (e.g. `description`,
+                      `example`) with `//`.
+
+                      `config.contracts.<contract>.mkProviderOption :: string -> { providerOptions?, overrides?, fulfill?, fulfill'? } -> option`
+
+                      **Example:**
+
+                      ```nix
+                      { lib, config, options, ... }:
+                      let
+                        inherit (lib.contract.forModule config) arithmetic;
+                      in
+                      {
+                        options.services.increment.arithmetic =
+                          arithmetic.mkProviderOption "increment" {
+                            fulfill = request: {
+                              value = request.value + 1;
+                            };
+                          }
+                          // {
+                            description = "Instances of the arithmetic contract.";
+                          };
+                        config.contracts.arithmetic.providers.increment.module = options.services.increment.arithmetic;
+                      }
+                      ```
+                    '';
+                    type = types.functionTo (types.functionTo types.raw);
+                    readOnly = true;
+                    default =
+                      provider: typeArgs:
+                      mkOption {
+                        type = contract.config.mkProviderType typeArgs;
+                        default =
+                          contract.config.providerRequests.${provider}
+                            or (throw "contracts.${contractName}.mkProviderOption: the provider `${provider}` is not registered in `contracts.${contractName}.providers`.");
+                        defaultText = lib.literalExpression "config.contracts.${contractName}.providerRequests.${lib.strings.escapeNixIdentifier provider}";
+                      };
+                  };
                 };
                 # Provide the asserting default for `instances` via config rather
                 # than on the option itself: the docs build sandbox evaluates option

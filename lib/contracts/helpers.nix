@@ -44,6 +44,8 @@
     inherit (lib.contract.forModule config) fileSecrets databaseConnection;
     # then: type = fileSecrets.mkProviderType { ... };
     #       type = databaseConnection.mkProviderType { ... };
+    # or, for the whole option with the routed requests as its default:
+    #       options.x = fileSecrets.mkProviderOption "x" { ... };
     ```
 
     lib.contract.forModule :: moduleConfig -> { <contractName> = contract; ... }
@@ -58,6 +60,17 @@
       contract
       // {
         mkProviderType = moduleConfig.contracts.${name}.mkProviderType or contract._mkProviderType;
+        # The sandbox does not evaluate `default` when `defaultText` is set,
+        # so the fallback default is only a placeholder.
+        mkProviderOption =
+          moduleConfig.contracts.${name}.mkProviderOption or (
+            provider: typeArgs:
+            lib.mkOption {
+              type = contract._mkProviderType typeArgs;
+              default = { };
+              defaultText = lib.literalExpression "config.contracts.${name}.providerRequests.${lib.strings.escapeNixIdentifier provider}";
+            }
+          );
       }
     ) contracts;
 
