@@ -117,8 +117,32 @@ let
             Shell commands run once per upgrade, in the `pre` phase before
             {option}`onUpgrade`. The directory to write to is
             passed in the `BACKUP` environment variable; it is created empty
-            beforehand. The backup is there for the operator, and a retry of a
-            failed upgrade makes it again.
+            beforehand.
+
+            Without {option}`restore`, the backup is there for the operator,
+            and a retry of a failed upgrade makes it again.
+          '';
+        };
+
+        restore = mkOption {
+          type = types.lines;
+          default = "";
+          description = ''
+            Shell commands that put back the state from {option}`backup`. Set
+            this to record an upgrade as `upgrading` in {option}`stateFile`
+            after {option}`backup` succeeds. Until the `pre` phase succeeds:
+
+            - A deploy of the same version runs the `pre` phase again, but not
+              {option}`backup`, thus the backup stays that of the previous
+              version.
+            - A deploy of the previous version runs these commands, then
+              records the previous version as complete. `BACKUP` is the
+              directory of the backup, `MIGRATION_FROM` is the version of the
+              failed upgrade and `MIGRATION_TO` is the previous version.
+            - A deploy of a different version is refused with exit status 78.
+
+            If the commands fail, the state stays `upgrading`, and the next
+            start runs them again.
           '';
         };
 
@@ -229,6 +253,10 @@ let
 
   mkScript = name: text: pkgs.writeShellScript name ("set -e\n" + text);
 
+  # Whether an upgrade is recorded as `upgrading` after its backup.
+  tracked = m: m.restore != "";
+
+
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
       BACKUP=${escapeShellArg "${m.backupDir}/upgrade-${m.version}"}
@@ -238,6 +266,7 @@ let
       log "backing up into $BACKUP"
       ${mkScript "${name}-backup" m.backup}
     ''}
+    ${optionalString (tracked m) ''write_stamp "$MIGRATION_TO" upgrading "$FROM"''}
   '';
 
   # One script for all phases; the phase is the sole argument.
@@ -338,9 +367,28 @@ let
           log "state is already at version $MIGRATION_TO"
           exit 0
         fi
+        if [ "$stamped_phase" = upgrading ]; then
+          FROM="$stamped_previous"
+          MIGRATION_FROM="$FROM"
+          export MIGRATION_FROM
+          log "migrating from $FROM to $MIGRATION_TO, with the backup that the upgrade recorded"
+          run_upgrade
+          exit 0
+        fi
       fi
 
       if version_lt "$MIGRATION_TO" "$stamped_version"; then
+        ${optionalString (tracked m) ''
+          if [ "$stamped_phase" = upgrading ] && [ "$MIGRATION_TO" = "$stamped_previous" ]; then
+            BACKUP=${escapeShellArg "${m.backupDir}/upgrade-"}"$stamped_version"
+            MIGRATION_FROM="$stamped_version"
+            export BACKUP MIGRATION_FROM
+            log "the upgrade from $MIGRATION_TO to $MIGRATION_FROM did not finish; restoring the backup in $BACKUP"
+            ${mkScript "${name}-restore" m.restore}
+            write_stamp "$MIGRATION_TO" complete
+            exit 0
+          fi
+        ''}
         ${
           {
             refuse = ''
@@ -359,6 +407,12 @@ let
           }
           .${m.onDowngrade}
         }
+      fi
+
+      if [ "$stamped_phase" = upgrading ]; then
+        log "the upgrade from $stamped_previous to $stamped_version did not finish; refusing to upgrade to $MIGRATION_TO on top of it"
+        log "redeploy version $stamped_version to retry it, or $stamped_previous to restore its backup, or fix $STATE_FILE by hand"
+        exit ${toString refusalStatus}
       fi
 
       if [ "$stamped_phase" != complete ]; then
@@ -476,6 +530,10 @@ in
         {
           assertion = m.version != "";
           message = "systemd.stateMigrations.${name}.version must not be empty.";
+        }
+        {
+          assertion = m.restore == "" || m.backup != "";
+          message = "systemd.stateMigrations.${name}.restore needs a `backup` to restore.";
         }
       ]) enabled
     );

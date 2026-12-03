@@ -13,7 +13,7 @@ let
 
   record = tag: "echo ${tag} >> ${events}";
 
-  # The `guarded` node: an entry with a `backup`, as a user of its own.
+  # The `guarded` node: an entry with a `restore`.
   guardedDir = "/var/lib/guarded";
   guardedEvents = "${guardedDir}/events";
   guardedData = "${guardedDir}/data";
@@ -178,6 +178,11 @@ in
           ${guardedRecord "backup"}
           cp ${guardedData} "$BACKUP/data"
         '';
+        restore = ''
+          ${guardedRecord "restore-$MIGRATION_FROM-$MIGRATION_TO"}
+          cp "$BACKUP/data" ${guardedData}
+          chown guarded:guarded ${guardedData}
+        '';
         onUpgrade = lib.mkDefault ''
           ${guardedRecord "on-upgrade-$MIGRATION_FROM"}
           echo ${version} > ${guardedData}
@@ -187,6 +192,19 @@ in
       specialisation = {
         v1.configuration.systemd.stateMigrations.guarded.version = "1.0.0";
         v2.configuration.systemd.stateMigrations.guarded.version = "2.0.0";
+
+        # An upgrade that damages the data, then fails.
+        failing.configuration.systemd.stateMigrations.guarded = {
+          version = "3.0.0";
+          onUpgrade = ''
+            ${guardedRecord "on-upgrade-fail-$MIGRATION_FROM"}
+            echo corrupted > ${guardedData}
+            exit 1
+          '';
+        };
+
+        # A version that is neither the failed upgrade nor the version before it.
+        other.configuration.systemd.stateMigrations.guarded.version = "4.0.0";
 
         # An upgrade that fails on its first run only, with a retry.
         flaky.configuration = {
@@ -389,6 +407,10 @@ in
           return dict(line.split("=", 1) for line in out.splitlines())
 
 
+      def guarded_data() -> str:
+          return guarded.succeed("cat ${guardedData}").strip()
+
+
       guarded.wait_for_unit("guarded.service")
 
       with subtest("guarded: an upgrade makes a backup"):
@@ -402,12 +424,52 @@ in
           t.assertEqual(guarded_stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
           t.assertEqual(guarded.succeed("cat ${guardedBackups}/upgrade-2.0.0/data").strip(), "1.0.0")
 
-      with subtest("guarded: a retried failure makes the backup again"):
+      with subtest("guarded: a failed upgrade is recorded as upgrading"):
+          before = guarded_events()
+          t.assertNotEqual(switch("failing", guarded), 0)
+          t.assertEqual(guarded_events()[len(before) :], ["backup", "on-upgrade-fail-2.0.0"])
+          t.assertEqual(guarded_data(), "corrupted")
+          t.assertEqual(
+              guarded_stamp(),
+              {"version": "3.0.0", "phase": "upgrading", "previous": "2.0.0"},
+          )
+          t.assertEqual(exit_status(GUARDED_PRE, guarded), 1)
+          guarded.fail("systemctl is-active guarded.service")
+
+      with subtest("guarded: a retry keeps the first backup"):
+          before = guarded_events()
+          guarded.fail(f"systemctl restart {GUARDED_PRE}")
+          t.assertEqual(guarded_events()[len(before) :], ["on-upgrade-fail-2.0.0"])
+          t.assertIn("with the backup that the upgrade recorded", unit_log(GUARDED_PRE, guarded))
+          t.assertEqual(guarded.succeed("cat ${guardedBackups}/upgrade-3.0.0/data").strip(), "2.0.0")
+
+      with subtest("guarded: a third version is refused"):
+          before = guarded_events()
+          t.assertNotEqual(switch("other", guarded), 0)
+          t.assertEqual(exit_status(GUARDED_PRE, guarded), 78)
+          t.assertIn("the upgrade from 2.0.0 to 3.0.0 did not finish", unit_log(GUARDED_PRE, guarded))
+          t.assertEqual(guarded_events()[len(before) :], [])
+          t.assertEqual(
+              guarded_stamp(),
+              {"version": "3.0.0", "phase": "upgrading", "previous": "2.0.0"},
+          )
+
+      with subtest("guarded: the previous version restores the backup"):
+          before = guarded_events()
+          t.assertEqual(switch("v2", guarded), 0)
+          t.assertEqual(
+              guarded_events()[len(before) :],
+              ["restore-3.0.0-2.0.0", "app-start-2.0.0"],
+          )
+          t.assertEqual(guarded_data(), "2.0.0")
+          t.assertEqual(guarded_stamp(), {"version": "2.0.0", "phase": "complete"})
+
+      with subtest("guarded: a retried failure makes one backup"):
           before = guarded_events()
           t.assertEqual(switch("flaky", guarded), 0)
           t.assertEqual(
               guarded_events()[len(before) :],
-              ["backup", "flake", "backup", "on-upgrade-2.0.0", "app-start-3.0.0"],
+              ["backup", "flake", "on-upgrade-2.0.0", "app-start-3.0.0"],
           )
           t.assertEqual(n_restarts(GUARDED_PRE, guarded), 1)
           t.assertEqual(guarded_stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})

@@ -1400,6 +1400,21 @@ in
               '';
               sqlite = ''cp -p ${lib.escapeShellArg dbFile} "$BACKUP/database.db"'';
             };
+            # `pg_restore --clean` keeps the tables that only the newer version
+            # has, and a later upgrade then fails to create them. Thus all the
+            # tables of the database user are dropped first.
+            restoreDb = {
+              pgsql = ''
+                psql --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --command \
+                  "select format('drop table if exists %I.%I cascade;', schemaname, tablename) \
+                   from pg_tables where tableowner = current_user" \
+                  | psql --no-psqlrc --set=ON_ERROR_STOP=1 --quiet
+                pg_restore --no-owner --no-acl --exit-on-error \
+                  --dbname="$PGDATABASE" "$BACKUP/database.dump"
+              '';
+              mysql = ''mysql "''${mysqlArgs[@]}" <"$BACKUP/database.sql"'';
+              sqlite = ''cp -p "$BACKUP/database.db" ${lib.escapeShellArg dbFile}'';
+            };
           in
           {
             version = cfg.package.version;
@@ -1426,6 +1441,12 @@ in
               ${connect.${c.dbtype}}
               ${backupDb.${c.dbtype}}
               cp ${lib.escapeShellArg "${datadir}/config/config.php"} "$BACKUP/config.php"
+            '';
+            restore = ''
+              umask 077
+              ${connect.${c.dbtype}}
+              ${restoreDb.${c.dbtype}}
+              cp "$BACKUP/config.php" ${lib.escapeShellArg "${datadir}/config/config.php"}
             '';
 
             path = [
