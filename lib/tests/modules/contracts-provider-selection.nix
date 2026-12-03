@@ -66,16 +66,28 @@ in
     # identical second definition; `mergeableRaw`'s `mergeEqualOption` collapses.
 
     # 1. duplicate agree: both route `x` to `increment`.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
 
     # 2. distinct thunks agree: two references built independently (each its own
     # `module.value` thunk) still collapse -- the merge fires at the scalar
     # sub-leaves under `nestedAttrsOf` recursion, where identical references are
     # equal. This is the real combined-node case a byte-identity check would
     # spuriously reject.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module;
+      };
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module;
+      };
+    })
 
     # 3. genuine conflict: two DIFFERENT providers at one leaf still throws -- the
     # merge tolerates agreement, not disagreement. The conflict is on `module.loc`
@@ -83,8 +95,12 @@ in
     # triggers it. Asserted by demanding that path directly (not via an exposed
     # `attrsOf`-typed attr, whose type check would force the error into unrelated
     # assertions) -- same isolation pattern as `noProvider`'s `unrouted`.
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment; })
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double; })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double;
+    })
   ];
 
   options.services.increment.arithmetic = mkProvider (v: v + 1);
@@ -193,6 +209,11 @@ in
       double = lib.concatStringsSep "," (
         lib.sort (a: b: a < b) (lib.attrNames config.contracts.by.providerRequests.double.consumer)
       );
+      # providerInstances: the same split as providerRequests, with results.
+      incrementInstances = lib.concatStringsSep "," (
+        lib.sort (a: b: a < b) (lib.attrNames config.contracts.by.providerInstances.increment.consumer)
+      );
+      doubleResult = toString config.contracts.by.providerInstances.double.consumer.fast.result.value;
       incrementValue = toString config.contracts.by.providerRequests.increment.consumer.slow.request.value;
     };
   };

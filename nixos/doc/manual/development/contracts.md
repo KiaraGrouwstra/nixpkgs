@@ -148,6 +148,15 @@ Per-instance overrides compose against the `defaultProvider`-derived tree withou
 
 `contracts.<type>.providerRequests."<name>"` exposes the `requests` tree filtered to the leaves routed to `<name>` (honoring all three selection mechanisms above). A provider's option `default` reads its own slice so it gathers only its routed requests; see [Providers](#contracts-providers).
 
+### Inspecting the routing {#contracts-inspecting-routing}
+
+Each provider keeps its instances in its own options, at a location that it selects. To see all instances of a contract from one location, read these computed options:
+
+- `contracts.<type>.resolvedInstances` has the same paths as `want`. Each leaf is the instance from the provider that the leaf is routed to: the request and the result.
+- `contracts.<type>.providerInstances."<name>"` has the same paths as `providerRequests."<name>"`. Each leaf is the instance from `resolvedInstances` at that path. Every registered provider gets an entry, empty when no request routes to it.
+
+For example, `nix eval .#nixosConfigurations.<host>.config.contracts.fileSecrets.providerInstances --json` shows each `fileSecrets` provider with the secrets that it serves.
+
 ## Adding a Contract Type {#contracts-new-type}
 
 A contract type lives under `lib/contracts/definitions/` and exposes `meta` plus an `interface` of `request` and `result` options:

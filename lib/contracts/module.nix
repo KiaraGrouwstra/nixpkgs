@@ -235,6 +235,20 @@ in
                         lib.filterAttrs (_: sub: sub != { }) (lib.mapAttrs (n: recurse (path ++ [ n ])) v);
                   in
                   recurse [ ];
+                # Path-aware map over a `nestedAttrsOf` tree, with the same leaf
+                # detection as `filterNestedAttrs`: replace each leaf with
+                # `f path leaf`.
+                mapNestedAttrs =
+                  f:
+                  let
+                    recurse =
+                      path: v:
+                      if lib.isNestedAttrsLeaf lib.any wantType.nestedTypes.elemType v then
+                        f path v
+                      else
+                        lib.mapAttrs (n: recurse (path ++ [ n ])) v;
+                  in
+                  recurse [ ];
               in
               {
                 options = {
@@ -540,6 +554,32 @@ in
                       );
                     defaultText = lib.literalExpression ''
                       <config.contracts.${contractName}.requests grouped by routed provider name>
+                    '';
+                  };
+                  providerInstances = mkOption {
+                    description = ''
+                      Resolved instances of the `${contractName}` contract, grouped
+                      by the provider that each instance is routed to.
+
+                      `providerInstances."<provider>"` has the same paths as
+                      `providerRequests."<provider>"`. Each leaf is the instance
+                      from `resolvedInstances` at that path, i.e. the request
+                      together with the result that the provider returned.
+                      Every declared provider gets an entry, empty when no request
+                      routes to it.
+
+                      Use this read-only view to see from one location what each
+                      provider serves, also when a provider keeps its own options
+                      at a different location.
+                    '';
+                    type = attrsOf (nestedAttrsOf raw);
+                    readOnly = true;
+                    default = lib.mapAttrs (
+                      _providerName:
+                      mapNestedAttrs (path: _request: lib.getAttrFromPath path contract.config.resolvedInstances)
+                    ) contract.config.providerRequests;
+                    defaultText = lib.literalExpression ''
+                      <config.contracts.${contractName}.resolvedInstances grouped by routed provider name>
                     '';
                   };
                   results = mkOption {

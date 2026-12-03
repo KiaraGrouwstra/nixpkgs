@@ -920,6 +920,9 @@ checkConfigOutput '^"instance,slow"$' config.routed.increment ./contracts-provid
 checkConfigOutput '^"fast"$' config.routed.double ./contracts-provider-selection.nix
 # the routed slice mirrors `requests`, so request values survive
 checkConfigOutput '^"5"$' config.routed.incrementValue ./contracts-provider-selection.nix
+# providerInstances: each provider's resolved instances, split like providerRequests
+checkConfigOutput '^"instance,slow"$' config.routed.incrementInstances ./contracts-provider-selection.nix
+checkConfigOutput '^"10"$' config.routed.doubleResult ./contracts-provider-selection.nix
 
 # contracts: deployer write at a `providerOptions` leaf must not mask consumer wants
 # (regression for the `_requests` re-application at `mkDefault` in mkProviderType).
