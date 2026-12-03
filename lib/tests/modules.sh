@@ -912,7 +912,7 @@ checkConfigError 'contracts\.noProvider: an instance is .want.ed but routed to n
 checkConfigOutput '^6$' config.result.dupAgree ./contracts-provider-selection.nix
 checkConfigOutput '^6$' config.result.dupAgreeThunks ./contracts-provider-selection.nix
 # a genuine two-provider conflict at one leaf still throws: forcing the routed
-# slice reads the doubly-defined `module.loc`, where `mergeEqualOption` errors.
+# slice reads the doubly-defined `name`, where `mergeEqualOption` errors.
 checkConfigError 'conflicting definition values' config.contracts.dupConflict.providerRequests.increment ./contracts-provider-selection.nix
 # providerRequests: each provider's slice gathers only the requests routed to it
 # (default increment gets every instance but the `consumer.fast` override; double gets only it).
@@ -920,6 +920,9 @@ checkConfigOutput '^"instance,slow"$' config.routed.increment ./contracts-provid
 checkConfigOutput '^"fast"$' config.routed.double ./contracts-provider-selection.nix
 # the routed slice mirrors `requests`, so request values survive
 checkConfigOutput '^"5"$' config.routed.incrementValue ./contracts-provider-selection.nix
+# two provider names for one option: each name gathers only its own instances
+checkConfigOutput '^"a"$' config.routed.aliasOne ./contracts-provider-selection.nix
+checkConfigOutput '^"b"$' config.routed.aliasTwo ./contracts-provider-selection.nix
 
 # contracts: deployer write at a `providerOptions` leaf must not mask consumer wants
 # (regression for the `_requests` re-application at `mkDefault` in mkProviderType).

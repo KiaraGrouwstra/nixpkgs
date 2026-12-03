@@ -66,25 +66,41 @@ in
     # identical second definition; `mergeableRaw`'s `mergeEqualOption` collapses.
 
     # 1. duplicate agree: both route `x` to `increment`.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.x = config.contracts.dupAgree.providers.increment;
+    })
 
     # 2. distinct thunks agree: two references built independently (each its own
     # `module.value` thunk) still collapse -- the merge fires at the scalar
     # sub-leaves under `nestedAttrsOf` recursion, where identical references are
     # equal. This is the real combined-node case a byte-identity check would
     # spuriously reject.
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
-    ({ config, ... }: { contracts.dupAgree.instances.consumer.thunky = { inherit (config.contracts.dupAgree.providers.increment) module; }; })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module name;
+      };
+    })
+    ({ config, ... }: {
+      contracts.dupAgree.instances.consumer.thunky = {
+        inherit (config.contracts.dupAgree.providers.increment) module name;
+      };
+    })
 
     # 3. genuine conflict: two DIFFERENT providers at one leaf still throws -- the
-    # merge tolerates agreement, not disagreement. The conflict is on `module.loc`
+    # merge tolerates agreement, not disagreement. The conflict is on `name`
     # (the field routing reads), so forcing `dupConflict.providerRequests`
     # triggers it. Asserted by demanding that path directly (not via an exposed
     # `attrsOf`-typed attr, whose type check would force the error into unrelated
     # assertions) -- same isolation pattern as `noProvider`'s `unrouted`.
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment; })
-    ({ config, ... }: { contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double; })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.increment;
+    })
+    ({ config, ... }: {
+      contracts.dupConflict.instances.consumer.x = config.contracts.dupConflict.providers.double;
+    })
   ];
 
   options.services.increment.arithmetic = mkProvider (v: v + 1);
@@ -109,6 +125,9 @@ in
     # still throws on a genuine conflict.
     contractDefinitions.dupAgree = arithmeticInterface;
     contractDefinitions.dupConflict = arithmeticInterface;
+    # `alias` registers one option under two provider names, so the names are
+    # the only thing that tells the two references apart.
+    contractDefinitions.alias = arithmeticInterface;
 
     # -- Providers: feed requests, compute results --
 
@@ -133,6 +152,8 @@ in
     contracts.dupAgree.providers.double.module = options.services.double.arithmetic;
     contracts.dupConflict.providers.increment.module = options.services.increment.arithmetic;
     contracts.dupConflict.providers.double.module = options.services.double.arithmetic;
+    contracts.alias.providers.one.module = options.services.increment.arithmetic;
+    contracts.alias.providers.two.module = options.services.increment.arithmetic;
 
     # -- Consumers --
 
@@ -151,6 +172,10 @@ in
     contracts.dupAgree.want.consumer.x.request.value = 5;
     contracts.dupAgree.want.consumer.thunky.request.value = 5;
     contracts.dupConflict.want.consumer.x.request.value = 5;
+    contracts.alias.want.consumer.a.request.value = 5;
+    contracts.alias.want.consumer.b.request.value = 5;
+    contracts.alias.instances.consumer.a = config.contracts.alias.providers.one;
+    contracts.alias.instances.consumer.b = config.contracts.alias.providers.two;
 
     # -- Provider selection --
 
@@ -192,6 +217,13 @@ in
       );
       double = lib.concatStringsSep "," (
         lib.sort (a: b: a < b) (lib.attrNames config.contracts.by.providerRequests.double.consumer)
+      );
+      # alias: routing follows the provider name, not the option behind it.
+      aliasOne = lib.concatStringsSep "," (
+        lib.attrNames config.contracts.alias.providerRequests.one.consumer
+      );
+      aliasTwo = lib.concatStringsSep "," (
+        lib.attrNames config.contracts.alias.providerRequests.two.consumer
       );
       incrementValue = toString config.contracts.by.providerRequests.increment.consumer.slow.request.value;
     };

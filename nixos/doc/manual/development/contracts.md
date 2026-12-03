@@ -104,10 +104,11 @@ in
 
 A provider's option `default` is its own slice of [`providerRequests`](#contracts-provider-selection) (`config.contracts.<type>.providerRequests.<name>`), the requests routed to that provider, rather than the whole `requests` tree. A non-selected provider's option is then empty, so any side-effects it gates on a non-empty option stay dormant.
 
-`providers.<name>` stores `{ module, contract? }`:
+`providers.<name>` stores `{ module, contract?, name }`:
 
 - `module` is the provider's *option set* (typically `options.services.<service>`), so downstream tooling can introspect `.loc`/`.type` for GUI generation, schema export, etc.
 - `contract` is the path within `module.value` that holds the contract instances. It defaults to `[ "<contract-type>" ]` if `module.value` has that attribute (the conventional sub-option naming), and to `[ ]` when `module` itself is the contract-typed option.
+- `name` is set to the `providers` key. Routing reads only this value, so two provider names that register the same option are still two different providers.
 
 For lib-only providers that don't need a wrapping submodule, the option is itself the contract option:
 
@@ -140,7 +141,7 @@ A consumer's request is fulfilled by exactly one provider per instance. There ar
 
 - `contracts.<type>.defaultProviderName = "<name>"` — by name (an enum over the registered providers).
 - `contracts.<type>.defaultProvider = config.contracts.<type>.providers."<name>"` — by reference (e.g. for renamed contracts where the name changed).
-- `contracts.<type>.instances."<consumer>"."<option>" = config.contracts.<type>.providers."<name>"` — per-instance override, written as a provider reference (`{ module, contract? }`); `resolvedInstances` resolves it to the provider's instance at the matching path, and `providerRequests` resolves it to that provider's name. GUIs read references as typed values rather than opaque ones.
+- `contracts.<type>.instances."<consumer>"."<option>" = config.contracts.<type>.providers."<name>"` — per-instance override, written as a provider reference (`{ module, contract?, name }`); `resolvedInstances` resolves it to the provider's instance at the matching path, and `providerRequests` resolves it to that provider's name. GUIs read references as typed values rather than opaque ones.
 
 If none of the three is set and any consumer reads `results`, evaluation fails with `contracts.<type>.defaultProvider is unset`.
 

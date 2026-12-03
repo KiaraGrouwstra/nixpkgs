@@ -13,16 +13,16 @@ let
   # the sandbox passes a fake `config` via `specialArgs` that lacks this attribute.
   contractDefinitions = config.contractDefinitions or lib.contracts;
 
-  # A provider *reference* (`{ module, contract? }`) like `raw`, but mergeable:
-  # multiple definitions are allowed as long as they all agree on
-  # `module.loc` (the only field routing reads -- `routedName` matches a
-  # reference to a provider by its `module.loc`). `raw`'s `mergeOneOption`
-  # throws on any second definition; `mergeEqualOption` cannot help because two
+  # A provider *reference* (`{ module, contract?, name }`) like `raw`, but
+  # mergeable: multiple definitions are allowed as long as they all agree on
+  # `name` (the only field routing reads -- `routedName` routes a reference to
+  # the `providers` entry with that name). `raw`'s `mergeOneOption` throws on
+  # any second definition; `mergeEqualOption` cannot help because two
   # references to the same provider differ in `module.value` (a thunk/function,
-  # never `==`). Comparing only `module.loc` lets the legitimate duplicates a
-  # node can accumulate -- e.g. a host that co-locates several apps, each of
-  # whose routing modules sets the same node-wide `defaultProvider` -- collapse
-  # to one, while still rejecting a genuine conflict (two different providers).
+  # never `==`). Comparing only `name` lets the legitimate duplicates a node can
+  # accumulate -- e.g. a host that co-locates several apps, each of whose
+  # routing modules sets the same node-wide `defaultProvider` -- collapse to
+  # one, while still rejecting a genuine conflict (two different providers).
   # Used for the single-reference `defaultProvider` option; the nested
   # `instances` tree uses `mergeableRaw` (see below) at its leaves instead.
   providerRefType = lib.mkOptionType {
@@ -33,15 +33,15 @@ let
     merge =
       loc: defs:
       let
-        locOf = def: def.value.module.loc or null;
+        nameOf = def: def.value.name or null;
         first = lib.head defs;
-        firstLoc = locOf first;
-        allAgree = lib.all (def: locOf def == firstLoc) defs;
+        firstName = nameOf first;
+        allAgree = lib.all (def: nameOf def == firstName) defs;
       in
       if allAgree then
         first.value
       else
-        throw "The option `${lib.showOption loc}' has conflicting provider references (different `module.loc`) from: ${
+        throw "The option `${lib.showOption loc}' has conflicting provider references (different `name`) from: ${
           lib.concatMapStringsSep ", " (def: def.file) defs
         }.";
   };
@@ -194,16 +194,19 @@ in
                     v.module.value.${contractName}
                   else
                     v.module.value;
-                # The `providers` key whose registration references the same
-                # option as `ref` (matched on `module.loc`, a list of strings
-                # cheap to force - unlike the provider's value, which may not
-                # even evaluate outside its own NixOS context). `null` when no
-                # provider matches (e.g. a hand-written resolved instance).
+                # The `providers` key that `ref` names. Each `providers.<name>`
+                # entry carries its own key as `name`, so a reference taken
+                # from it states which provider it is. Reading `name` does not
+                # force the provider's value, which may not even evaluate
+                # outside its own NixOS context. `null` when `ref` has no
+                # `name` or names no registered provider (e.g. the unrouted
+                # marker below).
                 routedName =
                   ref:
-                  lib.findFirst (
-                    name: contract.config.providers.${name}.module.loc or null == ref.module.loc or null
-                  ) null (lib.attrNames contract.config.providers);
+                  let
+                    name = ref.name or null;
+                  in
+                  if name != null && contract.config.providers ? ${name} then name else null;
                 # Walk the `instances` ref tree, applying `f path ref` at each
                 # leaf (`v ? module`). Path-aware so a ref nested above several
                 # leaves resolves per leaf. Non-ref attrsets recurse; non-attrs
@@ -335,21 +338,40 @@ in
                       contracts.${contractName}.providers."<provider>".module = options."<provider>";
                       ```
 
+                      Each entry also gets a `name` attribute that is set to its
+                      own key. Because of this, a reference
+                      `config.contracts.${contractName}.providers."<provider>"`
+                      identifies its provider, and routing reads only this
+                      `name`.
+
                       Per-instance overrides are written by setting an
                       `instances.<consumer>.<...>` leaf to a provider entry
-                      directly; the `instances` option's `apply` resolves the
-                      reference at the matching path.
+                      directly; `resolvedInstances` resolves the reference at
+                      the matching path.
 
                       For an easier way to pick a single provider for every
                       instance, consider `defaultProvider` / `defaultProviderName`.
                     '';
-                    type = attrsOf raw;
+                    type = attrsOf (
+                      submodule (
+                        { name, ... }:
+                        {
+                          freeformType = types.lazyAttrsOf raw;
+                          options.name = mkOption {
+                            type = types.str;
+                            default = name;
+                            defaultText = lib.literalExpression "<name>";
+                            description = "The key of this provider in `providers`. Routing reads this value.";
+                          };
+                        }
+                      )
+                    );
                   };
                   defaultProvider = mkOption {
                     description = ''
                       The default provider for the `${contractName}` contract, alongside its configuration.
                       Like `providers.<name>`, this is conventionally
-                      `{ module, contract? }` (with `module.value`/`module.loc`),
+                      `{ module, contract?, name }` (with `module.value`),
                       not the resolved config value directly.
 
                       Setting this for a contract means you no longer need to set providers for individual `instances`:
@@ -455,8 +477,8 @@ in
                     # `resolvedInstances` (ref -> instance value) and
                     # `providerRequests` (ref -> routed provider name) derive from
                     # this ref tree, so the routing decision has a single source
-                    # of truth that retains the reference (hence its `module.loc`,
-                    # needed to recover the provider name).
+                    # of truth that retains the reference (hence its `name`,
+                    # needed to recover the provider).
                     #
                     # `mergeableRaw` (not plain `raw`) at the leaf: this is the
                     # only `contracts.*` tree that takes definitions from multiple
@@ -522,8 +544,8 @@ in
                     type = attrsOf (nestedAttrsOf raw);
                     # For each declared provider, keep the `requests` leaves whose
                     # resolved routing names that provider. `routedName` resolves a
-                    # leaf reference to the matching `providers` key by comparing
-                    # `module.loc` (cheap to force, unlike the provider's value).
+                    # leaf reference to the matching `providers` key by reading its
+                    # `name` (cheap to force, unlike the provider's value).
                     # Computed but overridable (like `requests` / `results`) so a
                     # cross-eval bridge can force-inject the containing system's
                     # routing (see `lib/services/lib.nix`).
@@ -707,8 +729,8 @@ in
                     #
                     # The marker is shaped like a provider reference (`{ module = {
                     # loc; value; }; }`) so it is a leaf to `resolveInstanceTree`
-                    # (`v ? module`) without forcing anything: `routedName` forces
-                    # only `module.loc` (a sentinel matching no provider, so the
+                    # (`v ? module`) without forcing anything: `routedName` finds
+                    # no `name` (so it matches no provider, and the
                     # leaf is absent from every `providerRequests` -- routedness is
                     # safe to read), while `resolvedInstances`/`results` force
                     # `module.value` and surface the error -- only when a result
