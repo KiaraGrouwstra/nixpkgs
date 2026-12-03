@@ -92,6 +92,22 @@ let
           way.
         '';
       };
+
+      warn = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = ''
+          Warning for a step that discards or rewrites data irreversibly. The
+          step needs a backup: its own {option}`backup`, or the {option}`backup`
+          of the migration.
+
+          When {option}`approvedVersion` is `null`, the `pre` unit refuses an
+          upgrade that would run this step, before any backup and with exit
+          status 78, and logs this text. Set {option}`approvedVersion` to
+          approve the upgrade. Otherwise the text is logged before the step
+          runs.
+        '';
+      };
     };
   };
 
@@ -145,7 +161,10 @@ let
             fresh installation and a deploy of the recorded version are not
             upgrades.
 
-            `null` approves each upgrade.
+            `null` approves each upgrade, except an upgrade that would run a
+            step with a {option}`steps.*.warn`. A value also approves such
+            steps, that of later upgrades included, because evaluation does
+            not know the recorded version.
           '';
         };
 
@@ -347,6 +366,7 @@ let
     in
     ''
       if in_range ${escapeShellArg step.version}; then
+        ${optionalString (step.warn != null) "log ${escapeShellArg "WARNING: ${step.warn}"}"}
         log ${escapeShellArg "running step ${step.version}${optionalString (step.description != "") ": ${step.description}"}"}
         ${optionalString (step.backup != "") ''
           BACKUP=${escapeShellArg backupPath}
@@ -382,11 +402,30 @@ let
   # Refuses an upgrade that is not approved, before its backup.
   renderGate =
     name: m:
-    optionalString (m.approvedVersion != null && !approved m) ''
-      log "refusing to upgrade from $FROM to $MIGRATION_TO: it is newer than the approved version ${m.approvedVersion}"
-      log ${escapeShellArg "set systemd.stateMigrations.${name}.approvedVersion to approve it"}
-      exit ${toString refusalStatus}
-    '';
+    let
+      warned = filter (s: s.warn != null) m.steps;
+    in
+    if m.approvedVersion != null then
+      optionalString (!approved m) ''
+        log "refusing to upgrade from $FROM to $MIGRATION_TO: it is newer than the approved version ${m.approvedVersion}"
+        log ${escapeShellArg "set systemd.stateMigrations.${name}.approvedVersion to approve it"}
+        exit ${toString refusalStatus}
+      ''
+    else
+      optionalString (warned != [ ]) ''
+        gated=0
+        ${concatMapStrings (step: ''
+          if in_range ${escapeShellArg step.version}; then
+            log ${escapeShellArg "WARNING: step ${step.version}: ${step.warn}"}
+            gated=1
+          fi
+        '') warned}
+        if [ "$gated" = 1 ]; then
+          log "refusing to upgrade from $FROM to $MIGRATION_TO without approval of the steps above"
+          log ${escapeShellArg "set systemd.stateMigrations.${name}.approvedVersion = \"${m.version}\" to approve it"}
+          exit ${toString refusalStatus}
+        fi
+      '';
 
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
@@ -671,12 +710,19 @@ in
 
   config = mkIf (enabled != { }) {
     assertions = lib.concatLists (
-      lib.mapAttrsToList (name: m: [
-        {
-          assertion = m.version != "";
-          message = "systemd.stateMigrations.${name}.version must not be empty.";
-        }
-      ]) enabled
+      lib.mapAttrsToList (
+        name: m:
+        [
+          {
+            assertion = m.version != "";
+            message = "systemd.stateMigrations.${name}.version must not be empty.";
+          }
+        ]
+        ++ map (step: {
+          assertion = step.backup != "" || m.backup != "";
+          message = "systemd.stateMigrations.${name}: step ${step.version} has a `warn`, thus it needs a `backup`, or the migration needs one.";
+        }) (filter (step: step.warn != null) m.steps)
+      ) enabled
     );
 
     warnings = lib.concatLists (

@@ -38,6 +38,13 @@ in
     }:
     let
       version = config.systemd.stateMigrations.fakeapp.version;
+      warnedStep = {
+        version = "11.0.0";
+        description = "irreversible reshape";
+        warn = "discards the old data";
+        script = record "step-11.0.0-pre";
+        backup = "cp ${dataFile} $BACKUP/data";
+      };
     in
     {
       systemd.tmpfiles.rules = [ "d ${stateDir} 0755 root root - -" ];
@@ -171,6 +178,18 @@ in
             serviceConfig = retry;
           };
           systemd.services.fakeapp-migrate-pre.unitConfig.StartLimitIntervalSec = 0;
+        };
+
+        # A step with a `warn`, without and with an approval. The approval
+        # is the major version, a prefix of the deployed version.
+        warned.configuration.systemd.stateMigrations.fakeapp = {
+          version = "11.0.0";
+          steps = [ warnedStep ];
+        };
+        warnedApproved.configuration.systemd.stateMigrations.fakeapp = {
+          version = "11.0.0";
+          approvedVersion = "11";
+          steps = [ warnedStep ];
         };
 
         # A version newer than the approval, and an approval newer than the
@@ -465,13 +484,32 @@ in
           t.assertEqual(events()[len(before) :], [])
           t.assertEqual(switch("flaky"), 0)
 
+      with subtest("a step with a warn is refused without an approval"):
+          before = events()
+          t.assertNotEqual(switch("warned"), 0)
+          t.assertEqual(exit_status(PRE), 78)
+          pre_log = unit_log(PRE)
+          t.assertIn("WARNING: step 11.0.0: discards the old data", pre_log)
+          t.assertIn('approvedVersion = "11.0.0" to approve it', pre_log)
+          t.assertEqual(events()[len(before) :], [])
+          t.assertEqual(stamp(), {"version": "10.0.0", "phase": "complete", "previous": "9.0.0"})
+
+      with subtest("control: the approved major version runs the step"):
+          before = events()
+          t.assertEqual(switch("warnedApproved"), 0)
+          t.assertEqual(
+              events()[len(before) :],
+              ["step-11.0.0-pre", "on-upgrade", "app-start-11.0.0", "on-upgrade-post"],
+          )
+          t.assertEqual(stamp(), {"version": "11.0.0", "phase": "complete", "previous": "10.0.0"})
+
       with subtest("a version newer than the approval is refused"):
           before = events()
           t.assertNotEqual(switch("unapproved"), 0)
           t.assertEqual(exit_status(PRE), 78)
           t.assertIn("newer than the approved version 11", unit_log(PRE))
           t.assertEqual(events()[len(before) :], [])
-          t.assertEqual(stamp(), {"version": "10.0.0", "phase": "complete", "previous": "9.0.0"})
+          t.assertEqual(stamp(), {"version": "11.0.0", "phase": "complete", "previous": "10.0.0"})
 
       with subtest("control: an approval newer than the version approves it"):
           before = events()
@@ -480,7 +518,7 @@ in
               events()[len(before) :],
               ["on-upgrade", "app-start-12.0.0", "on-upgrade-post"],
           )
-          t.assertEqual(stamp(), {"version": "12.0.0", "phase": "complete", "previous": "10.0.0"})
+          t.assertEqual(stamp(), {"version": "12.0.0", "phase": "complete", "previous": "11.0.0"})
 
 
       GUARDED_PRE = "guarded-migrate-pre.service"
