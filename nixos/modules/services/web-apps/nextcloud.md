@@ -97,6 +97,23 @@ or the systemd configuration from `nextcloud-setup.service` (recommended):
 Please note that the options required are subject to change. Please make sure to read the
 release notes when upgrading.
 
+## Upgrades and backups {#module-services-nextcloud-state-migrations}
+
+The module declares the state migration
+{option}`systemd.stateMigrations.nextcloud`. When
+[](#opt-services.nextcloud.package) changes to a newer version, the unit
+`nextcloud-migrate-pre.service` runs before `nextcloud-setup.service` and
+the other Nextcloud units. It:
+
+  - refuses an upgrade that skips a major version,
+  - writes a backup of the database and of `config.php` to
+    `/var/lib/nextcloud/backups/upgrade-<version>` (the user files in the
+    data directory are not in the backup),
+  - runs `nextcloud-occ upgrade`.
+
+When the unit refuses or fails, the Nextcloud units do not start. The
+version of the installed state is in `/var/lib/nextcloud/.nixos-state-migration`.
+
 ## Common problems {#module-services-nextcloud-pitfalls-during-upgrade}
 
   - **General notes.**
