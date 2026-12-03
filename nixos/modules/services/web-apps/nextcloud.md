@@ -114,6 +114,11 @@ the other Nextcloud units. It:
 When the unit refuses or fails, the Nextcloud units do not start. The
 version of the installed state is in `/var/lib/nextcloud/.nixos-state-migration`.
 
+To require approval of each upgrade, set
+{option}`systemd.stateMigrations.<name>.approvedVersion`
+to the highest version that may be installed, for example `"33"` for each
+release of Nextcloud 33.
+
 ## Common problems {#module-services-nextcloud-pitfalls-during-upgrade}
 
   - **General notes.**

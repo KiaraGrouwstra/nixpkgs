@@ -1,11 +1,12 @@
 # The state migration of Nextcloud: a backed-up upgrade by one major version,
-# and the refusal of a skipped major version.
+# and the refusal of a skipped major version and of an unapproved version.
 { lib, pkgs, ... }:
 let
   adminpass = "hunter2";
   old = pkgs.nextcloud32;
   new = pkgs.nextcloud33;
   skip = pkgs.nextcloud34;
+  version = pkg: lib.versions.major pkg.version;
 in
 {
   name = "nextcloud-state-migrations";
@@ -32,6 +33,10 @@ in
     specialisation = {
       new.configuration.services.nextcloud.package = lib.mkForce new;
       skip.configuration.services.nextcloud.package = lib.mkForce skip;
+      unapproved.configuration = {
+        services.nextcloud.package = lib.mkForce new;
+        systemd.stateMigrations.nextcloud.approvedVersion = version old;
+      };
     };
   };
 
@@ -78,6 +83,11 @@ in
         t.assertEqual(switch(None), 0)
         t.assertEqual(installed(), "${old.version}")
         check_sample()
+
+    with subtest("an approval older than the version is refused"):
+        t.assertNotEqual(switch("unapproved"), 0)
+        t.assertEqual(switch(None), 0)
+        t.assertEqual(installed(), "${old.version}")
 
     with subtest("one major version upgrades after a backup"):
         t.assertEqual(switch("new"), 0)

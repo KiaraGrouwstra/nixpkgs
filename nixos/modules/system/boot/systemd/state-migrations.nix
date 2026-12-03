@@ -129,6 +129,26 @@ let
           example = literalExpression "config.services.pixelfed.package.version";
         };
 
+        approvedVersion = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "33";
+          description = ''
+            The highest version to which an upgrade can run. A value approves
+            each version that is not newer, and each version that starts with
+            the value and a dot: `"33"` approves `"33.0.2"` but not `"34.0.0"`.
+            Thus a value such as the major version approves each release of
+            that series, without a change for each release.
+
+            When {option}`version` is not approved, the `pre` unit refuses an
+            upgrade with exit status 78, and evaluation gives a warning. A
+            fresh installation and a deploy of the recorded version are not
+            upgrades.
+
+            `null` approves each upgrade.
+          '';
+        };
+
         stateFile = mkOption {
           type = types.path;
           description = ''
@@ -354,6 +374,20 @@ let
 
   hasPost = m: m.onUpgradePost != "" || lib.any (s: s.phase == "post") m.steps;
 
+  # Whether the `approvedVersion` `a` approves the version `v`.
+  approves = a: v: !lib.versionOlder a v || lib.hasPrefix "${a}." v;
+
+  approved = m: m.approvedVersion != null && approves m.approvedVersion m.version;
+
+  # Refuses an upgrade that is not approved, before its backup.
+  renderGate =
+    name: m:
+    optionalString (m.approvedVersion != null && !approved m) ''
+      log "refusing to upgrade from $FROM to $MIGRATION_TO: it is newer than the approved version ${m.approvedVersion}"
+      log ${escapeShellArg "set systemd.stateMigrations.${name}.approvedVersion to approve it"}
+      exit ${toString refusalStatus}
+    '';
+
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
       BACKUP=${escapeShellArg "${m.backupDir}/upgrade-${m.version}"}
@@ -540,6 +574,8 @@ let
         ''}
       ''}
 
+      ${renderGate name m}
+
       log "migrating from $FROM to $MIGRATION_TO"
       ${renderBackup name m}
       run_upgrade
@@ -641,6 +677,14 @@ in
           message = "systemd.stateMigrations.${name}.version must not be empty.";
         }
       ]) enabled
+    );
+
+    warnings = lib.concatLists (
+      lib.mapAttrsToList (
+        name: m:
+        lib.optional (m.approvedVersion != null && !approved m)
+          "systemd.stateMigrations.${name}: version ${m.version} is newer than approvedVersion ${m.approvedVersion}, thus an upgrade to it is refused."
+      ) enabled
     );
 
     systemd.services = preUnits // postUnits;
