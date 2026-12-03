@@ -13,7 +13,8 @@ let
 
   record = tag: "echo ${tag} >> ${events}";
 
-  # The `guarded` node: an entry with a `restore`.
+  # The `guarded` node: an entry with a `restore`, and with a
+  # `privilegedBackup` into a directory that only root can write.
   guardedDir = "/var/lib/guarded";
   guardedEvents = "${guardedDir}/events";
   guardedData = "${guardedDir}/data";
@@ -145,7 +146,6 @@ in
       systemd.tmpfiles.rules = [
         "d ${guardedDir} 0755 guarded guarded - -"
         "f ${guardedEvents} 0666 guarded guarded - -"
-        "d ${guardedBackups} 0700 guarded guarded - -"
       ];
 
       systemd.services.guarded = {
@@ -168,6 +168,8 @@ in
         before = [ "guarded.service" ];
         backupDir = guardedBackups;
         serviceConfig.User = "guarded";
+        privilegedBackup = true;
+        onDowngrade = "restore";
 
         freshInstallTest = "test ! -e ${guardedData}";
         onFreshInstall = ''
@@ -175,11 +177,11 @@ in
           echo 1.0.0 > ${guardedData}
         '';
         backup = ''
-          ${guardedRecord "backup"}
+          ${guardedRecord "backup-$(id -u)"}
           cp ${guardedData} "$BACKUP/data"
         '';
         restore = ''
-          ${guardedRecord "restore-$MIGRATION_FROM-$MIGRATION_TO"}
+          ${guardedRecord "restore-$(id -u)-$MIGRATION_FROM-$MIGRATION_TO"}
           cp "$BACKUP/data" ${guardedData}
           chown guarded:guarded ${guardedData}
         '';
@@ -413,21 +415,23 @@ in
 
       guarded.wait_for_unit("guarded.service")
 
-      with subtest("guarded: an upgrade makes a backup"):
+      with subtest("guarded: an upgrade makes the backup as root"):
           t.assertEqual(guarded_events(), ["fresh", "app-start-1.0.0"])
           before = guarded_events()
           t.assertEqual(switch("v2", guarded), 0)
           t.assertEqual(
               guarded_events()[len(before) :],
-              ["backup", "on-upgrade-1.0.0", "app-start-2.0.0"],
+              ["backup-0", "on-upgrade-1.0.0", "app-start-2.0.0"],
           )
           t.assertEqual(guarded_stamp(), {"version": "2.0.0", "phase": "complete", "previous": "1.0.0"})
           t.assertEqual(guarded.succeed("cat ${guardedBackups}/upgrade-2.0.0/data").strip(), "1.0.0")
+          # The user of the units cannot write the backup directory.
+          t.assertEqual(guarded.succeed("stat -c %U ${guardedBackups}").strip(), "root")
 
       with subtest("guarded: a failed upgrade is recorded as upgrading"):
           before = guarded_events()
           t.assertNotEqual(switch("failing", guarded), 0)
-          t.assertEqual(guarded_events()[len(before) :], ["backup", "on-upgrade-fail-2.0.0"])
+          t.assertEqual(guarded_events()[len(before) :], ["backup-0", "on-upgrade-fail-2.0.0"])
           t.assertEqual(guarded_data(), "corrupted")
           t.assertEqual(
               guarded_stamp(),
@@ -459,19 +463,39 @@ in
           t.assertEqual(switch("v2", guarded), 0)
           t.assertEqual(
               guarded_events()[len(before) :],
-              ["restore-3.0.0-2.0.0", "app-start-2.0.0"],
+              ["restore-0-3.0.0-2.0.0", "app-start-2.0.0"],
           )
           t.assertEqual(guarded_data(), "2.0.0")
           t.assertEqual(guarded_stamp(), {"version": "2.0.0", "phase": "complete"})
+          # Root wrote the stamp, with the owner of the stamp before.
+          t.assertEqual(guarded.succeed("stat -c %U ${guardedStamp}").strip(), "guarded")
 
       with subtest("guarded: a retried failure makes one backup"):
           before = guarded_events()
           t.assertEqual(switch("flaky", guarded), 0)
           t.assertEqual(
               guarded_events()[len(before) :],
-              ["backup", "flake", "on-upgrade-2.0.0", "app-start-3.0.0"],
+              ["backup-0", "flake", "on-upgrade-2.0.0", "app-start-3.0.0"],
           )
           t.assertEqual(n_restarts(GUARDED_PRE, guarded), 1)
           t.assertEqual(guarded_stamp(), {"version": "3.0.0", "phase": "complete", "previous": "2.0.0"})
+
+      with subtest("guarded: a downgrade to the previous version rolls back"):
+          before = guarded_events()
+          t.assertEqual(switch("v2", guarded), 0)
+          t.assertEqual(
+              guarded_events()[len(before) :],
+              ["restore-0-3.0.0-2.0.0", "app-start-2.0.0"],
+          )
+          t.assertIn("rolling back from 3.0.0 to 2.0.0", unit_log(GUARDED_PRE, guarded))
+          t.assertEqual(guarded_data(), "2.0.0")
+          t.assertEqual(guarded_stamp(), {"version": "2.0.0", "phase": "complete"})
+
+      with subtest("guarded: a second rollback is refused"):
+          before = guarded_events()
+          t.assertNotEqual(switch("v1", guarded), 0)
+          t.assertIn("refusing to move from version 2.0.0 back to 1.0.0", unit_log(GUARDED_PRE, guarded))
+          t.assertEqual(guarded_events()[len(before) :], [])
+          t.assertEqual(guarded_data(), "2.0.0")
     '';
 }

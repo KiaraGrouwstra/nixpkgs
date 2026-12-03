@@ -1,5 +1,6 @@
 # The state migration of Nextcloud: a backed-up upgrade by one major version,
-# and the refusal of a skipped major version.
+# the refusal of a skipped major version, and the restore of the backup when
+# the configuration goes back to the earlier version.
 { lib, pkgs, ... }:
 let
   adminpass = "hunter2";
@@ -28,6 +29,7 @@ in
         adminpassFile = "${pkgs.writeText "adminpass" adminpass}";
       };
     };
+    systemd.stateMigrations.nextcloud.onDowngrade = "restore";
 
     specialisation = {
       new.configuration.services.nextcloud.package = lib.mkForce new;
@@ -88,6 +90,12 @@ in
             "test -s /var/lib/nextcloud/backups/upgrade-${new.version}/config.php",
             "test \"$(stat -c %a /var/lib/nextcloud/backups/upgrade-${new.version}/config.php)\" = 600",
         )
+        check_sample()
+
+    with subtest("going back restores the backup"):
+        t.assertEqual(switch(None), 0)
+        machine.wait_for_unit("phpfpm-nextcloud.service")
+        t.assertEqual(installed(), "${old.version}")
         check_sample()
   '';
 }

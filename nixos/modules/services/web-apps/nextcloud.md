@@ -97,7 +97,7 @@ or the systemd configuration from `nextcloud-setup.service` (recommended):
 Please note that the options required are subject to change. Please make sure to read the
 release notes when upgrading.
 
-## Upgrades and backups {#module-services-nextcloud-state-migrations}
+## Upgrades, backups and rollback {#module-services-nextcloud-state-migrations}
 
 The module declares the state migration
 {option}`systemd.stateMigrations.nextcloud`. When
@@ -113,6 +113,17 @@ the other Nextcloud units. It:
 
 When the unit refuses or fails, the Nextcloud units do not start. The
 version of the installed state is in `/var/lib/nextcloud/.nixos-state-migration`.
+
+To go back to the previous version after an upgrade, set:
+
+```nix
+{ systemd.stateMigrations.nextcloud.onDowngrade = "restore"; }
+```
+
+Then a deploy of the previous version restores the backup of the last
+upgrade. Database changes made after the upgrade are lost. Files added
+after the upgrade stay in the data directory: run `nextcloud-occ files:scan --all`
+to add them to the database again. Only one upgrade can be undone this way.
 
 ## Common problems {#module-services-nextcloud-pitfalls-during-upgrade}
 

@@ -143,6 +143,21 @@ let
 
             If the commands fail, the state stays `upgrading`, and the next
             start runs them again.
+
+            With {option}`onDowngrade` set to `"restore"`, a deploy of the
+            previous version also runs these commands after a completed
+            upgrade.
+          '';
+        };
+
+        privilegedBackup = mkOption {
+          type = types.bool;
+          default = false;
+          description = ''
+            Whether {option}`backup` and {option}`restore` run as root, in a
+            `backup` phase of the `pre` unit before the `pre` phase. Use this
+            when the backup needs access that the user of the units does not
+            have, such as the credentials of a backup repository.
           '';
         };
 
@@ -151,6 +166,7 @@ let
             "refuse"
             "warn"
             "ignore"
+            "restore"
           ];
           default = "refuse";
           description = ''
@@ -158,6 +174,14 @@ let
             one. `refuse` fails the migration with exit status 78, and with it
             the application units ordered after it. `warn` and `ignore` both
             record the older version and run nothing.
+
+            `restore` runs {option}`restore` with the backup of the last
+            upgrade, when the deployed version is the version before that
+            upgrade and the backup exists. The environment has `BACKUP`,
+            `MIGRATION_FROM`, the recorded version, and `MIGRATION_TO`. Then
+            the older version is recorded, without a version before it, thus
+            only one upgrade can be rolled back. Changes to the state since the
+            upgrade are lost. Each other downgrade is refused as with `refuse`.
           '';
         };
 
@@ -256,6 +280,8 @@ let
   # Whether an upgrade is recorded as `upgrading` after its backup.
   tracked = m: m.restore != "";
 
+  # The phase that runs `restore`.
+  restorePhase = m: if m.privilegedBackup then "backup" else "pre";
 
   renderBackup = name: m: ''
     ${optionalString (m.backup != "") ''
@@ -323,6 +349,10 @@ let
             printf 'previous=%s\n' "$3"
           fi
         } > "$STATE_FILE.tmp"
+        # The `backup` phase runs as root: keep the owner of the stamp.
+        if [ "$(id -u)" = 0 ] && [ -e "$STATE_FILE" ]; then
+          chown --reference="$STATE_FILE" "$STATE_FILE.tmp"
+        fi
         mv -f "$STATE_FILE.tmp" "$STATE_FILE"
       }
 
@@ -335,6 +365,9 @@ let
       read_stamp
 
       if [ -z "$stamped_version" ]; then
+        if [ "$PHASE" != pre ]; then
+          exit 0
+        fi
         ${
           if m.freshInstallTest == null then
             "fresh=1"
@@ -367,6 +400,9 @@ let
           log "state is already at version $MIGRATION_TO"
           exit 0
         fi
+        if [ "$PHASE" = backup ]; then
+          exit 0
+        fi
         if [ "$stamped_phase" = upgrading ]; then
           FROM="$stamped_previous"
           MIGRATION_FROM="$FROM"
@@ -380,6 +416,9 @@ let
       if version_lt "$MIGRATION_TO" "$stamped_version"; then
         ${optionalString (tracked m) ''
           if [ "$stamped_phase" = upgrading ] && [ "$MIGRATION_TO" = "$stamped_previous" ]; then
+            if [ "$PHASE" != ${restorePhase m} ]; then
+              exit 0
+            fi
             BACKUP=${escapeShellArg "${m.backupDir}/upgrade-"}"$stamped_version"
             MIGRATION_FROM="$stamped_version"
             export BACKUP MIGRATION_FROM
@@ -389,6 +428,24 @@ let
             exit 0
           fi
         ''}
+        ${optionalString (m.onDowngrade == "restore") ''
+          if [ "$stamped_phase" != upgrading ] && [ "$MIGRATION_TO" = "$stamped_previous" ] &&
+            [ -d ${escapeShellArg "${m.backupDir}/upgrade-"}"$stamped_version" ]; then
+            if [ "$PHASE" != ${restorePhase m} ]; then
+              exit 0
+            fi
+            BACKUP=${escapeShellArg "${m.backupDir}/upgrade-"}"$stamped_version"
+            MIGRATION_FROM="$stamped_version"
+            export BACKUP MIGRATION_FROM
+            log "rolling back from $MIGRATION_FROM to $MIGRATION_TO: restoring the backup in $BACKUP; changes since the upgrade are lost"
+            ${mkScript "${name}-restore" m.restore}
+            write_stamp "$MIGRATION_TO" complete
+            exit 0
+          fi
+        ''}
+        if [ "$PHASE" != pre ]; then
+          exit 0
+        fi
         ${
           {
             refuse = ''
@@ -405,7 +462,7 @@ let
               exit 0
             '';
           }
-          .${m.onDowngrade}
+          .${if m.onDowngrade == "restore" then "refuse" else m.onDowngrade}
         }
       fi
 
@@ -446,8 +503,13 @@ let
         ''}
       ''}
 
+      if [ "$PHASE" = backup ]; then
+        ${renderBackup name m}
+        exit 0
+      fi
+
       log "migrating from $FROM to $MIGRATION_TO"
-      ${renderBackup name m}
+      ${optionalString (!m.privilegedBackup) (renderBackup name m)}
       run_upgrade
     '';
 
@@ -473,7 +535,11 @@ let
         inherit (m) after requires;
         before = m.before;
         requiredBy = m.before;
-        serviceConfig.ExecStart = "${runner name m} pre";
+        # Each `ExecStart` of a oneshot unit is a main process, thus a
+        # refusal of the `backup` phase also stops the restarts.
+        serviceConfig.ExecStart = lib.optional m.privilegedBackup "+${runner name m} backup" ++ [
+          "${runner name m} pre"
+        ];
       }
     )
   ) enabled;
@@ -534,6 +600,10 @@ in
         {
           assertion = m.restore == "" || m.backup != "";
           message = "systemd.stateMigrations.${name}.restore needs a `backup` to restore.";
+        }
+        {
+          assertion = m.onDowngrade != "restore" || m.restore != "";
+          message = "systemd.stateMigrations.${name}.onDowngrade = \"restore\" needs a `restore`.";
         }
       ]) enabled
     );
