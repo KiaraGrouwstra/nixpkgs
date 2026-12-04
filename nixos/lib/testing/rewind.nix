@@ -25,10 +25,11 @@ in
       The NixOS configuration of the machine that runs in Rewind VM, a deterministic VM.
       It must have exactly one attribute, because the VM runs one system.
       The test can then have no [{option}`nodes`](#test-opt-nodes).
-      The [{option}`containers`](#test-opt-containers) of the test run in the VM, and the machine reaches them over the bridges of their VLANs.
+      The [{option}`containers`](#test-opt-containers) of the test run in the VM.
 
       The VM boots this system, and the test script runs as root in this system.
-      The system has no kernel of its own and no network interfaces.
+      The system has no kernel of its own.
+      The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
       The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is [{option}`rewind.vm.vendor`](#test-opt-rewind.vm.vendor).
 
       The configuration is augmented by the [`defaults`](#test-opt-defaults) option.
@@ -101,10 +102,6 @@ in
       {
         assertion = nodes == { };
         message = "A test with `rewindvms` cannot have `nodes`.";
-      }
-      {
-        assertion = node.virtualisation.allInterfaces == { };
-        message = "`rewindvms.${name}` cannot have network interfaces, because the VM has no network device.";
       }
     ];
 

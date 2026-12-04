@@ -214,7 +214,9 @@ Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
 
 The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes`.
 The [`containers`](#test-opt-containers) of the test run in the VM.
-The machine has no kernel of its own and no network interfaces, but it reaches the containers over the bridges of their VLANs, for example `192.168.1.254` on VLAN 1.
+The machine has no kernel of its own.
+The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
+Thus the machine and the containers reach each other at their addresses, as nodes do.
 The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is `rewind.vm.vendor`, the CPU vendor of the builder.
 The test script can run only in the system of the machine, thus the `driver` and `driverInteractive` attributes of the test stop with an error.
 To run the test, build the test.
