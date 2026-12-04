@@ -502,8 +502,16 @@ class Driver:
                 except Exception as e:
                     errors.append((machine.name, e))
 
+            # A booted machine runs the driver, and its system can still be
+            # starting. Its system sets up the networks of the VLANs, thus
+            # start it before the containers connect to these networks.
+            for machine in self.machines_rewind:
+                start_machine(machine)
+
             threads = []
             for machine in self.machines:
+                if machine in self.machines_rewind:
+                    continue
                 # Create a thread for each machine's start method
                 t = threading.Thread(
                     target=start_machine,

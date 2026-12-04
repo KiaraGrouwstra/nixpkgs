@@ -226,10 +226,25 @@ let
         # of QEMU. Some tests use `eth0` but send no traffic through it, thus
         # `eth0` here is a dummy device with the MAC address that QEMU gives
         # to its first network device.
+        # In QEMU, the network devices exist when the kernel starts. Thus
+        # this service runs before `sysinit.target`, and the interfaces
+        # exist before services such as `odhcpd` start.
+        # In QEMU, the bridges are not in the machine. Here they are, thus
+        # the firewall of the machine must not filter the frames that go
+        # through them. If it does, the reverse path filter drops the
+        # packets that the machine sends to a container.
+        boot.kernel.sysctl = lib.genAttrs [
+          "net.bridge.bridge-nf-call-arptables"
+          "net.bridge.bridge-nf-call-iptables"
+          "net.bridge.bridge-nf-call-ip6tables"
+        ] (_: lib.mkDefault 0);
         systemd.services.rewind-vlans = {
           description = "Connect the interfaces of the test to their VLANs";
-          wantedBy = [ "network-pre.target" ];
-          before = [ "network-pre.target" ];
+          wantedBy = [ "sysinit.target" ];
+          before = [
+            "sysinit.target"
+            "network-pre.target"
+          ];
           unitConfig.DefaultDependencies = false;
           serviceConfig = {
             Type = "oneshot";
@@ -242,7 +257,9 @@ let
               ip link set eth0 up
             ''
             ++ map (vlan: ''
-              ip link add br${toString vlan} type bridge
+              # A container that starts before this service creates the
+              # bridge with addresses. Remove them.
+              ip link add br${toString vlan} type bridge || ip addr flush dev br${toString vlan}
               ip link set br${toString vlan} up
             '') vlans
             ++ lib.imap1 (n: i: ''
