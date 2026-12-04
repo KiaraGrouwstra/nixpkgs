@@ -140,6 +140,12 @@ let
         "nodev"
         "nosuid"
       ];
+      # The VM has one vCPU, and a thread gives it up only at a step of
+      # Rewind. Go sets `GOMAXPROCS` to the CPU count of the VM
+      # (`rewind.vm.cores`), and above 1 its threads spin while they wait
+      # for each other, thus the run hangs.
+      systemd.globalEnvironment.GOMAXPROCS = lib.mkDefault "1";
+      environment.variables.GOMAXPROCS = lib.mkDefault "1";
     }
     (
       { config, options, ... }:
