@@ -68,7 +68,7 @@ def ensure_vlan_bridge(vlan: int) -> typing.Generator[str, None, None]:
     ipv4_addr = f"192.168.{vlan}.254/24"
     ipv6_addr = f"2001:db8:{vlan}::fe/64"
 
-    bridge_name = f"br{vlan}"
+    bridge_name = f"rewind-br{vlan}"
     tap_name = f"vde-tap{vlan}"
     bridge_path = Path("/sys/class/net") / bridge_name
     tap_path = Path("/sys/class/net") / tap_name
