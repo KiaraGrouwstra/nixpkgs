@@ -219,7 +219,9 @@ The VM has one vCPU, and a thread gives it up only when the thread makes a syste
 containerd starts each shim with `GOMAXPROCS` set to 2, and the shim starts itself again with 4. These values replace the inherited value, thus the machine changes both to 1 in `virtualisation.containerd.package` and in the containerd of `virtualisation.docker.package`.
 The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
 Thus the machine and the containers reach each other at their addresses, as nodes do.
-The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is `rewind.vm.vendor`, the CPU vendor of the builder.
+The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is [`rewind.vm.vendor`](#test-opt-rewind.vm.vendor), `"amd"` or `"intel"`. The default is `"amd"`.
+A run on the CPU of a different vendor gives a different result, thus the vendor is part of the test derivation. The evaluation cannot find the CPU of the builder, thus set `rewind.vm.vendor` to the vendor of the builder.
+Nix does not find the vendor of the builder either. On a NixOS builder with an Intel CPU, add the feature with `nix.settings.extra-system-features = [ "rewind-intel" ];`.
 With [`rewind.vm.clock`](#test-opt-rewind.vm.clock) set to `"branches"`, Rewind VM reads the performance counters of the builder in `/sys`. Thus the sandbox of the builder must contain `/sys/bus/event_source` and the `/sys/devices/<pmu>` directories that it links to, for example `/sys/devices/cpu?`, `/sys/devices/cpu_core?` and `/sys/devices/cpu_atom?` in [`sandbox-paths`](https://nix.dev/manual/nix/stable/command-ref/conf-file#conf-sandbox-paths). On NixOS, `programs.rewind.enable` of the Rewind VM module adds them. Without them, Rewind VM takes a hybrid Intel CPU for a CPU with one core kind, and the test fails.
 The test script can run only in the system of the machine, thus the `driver` and `driverInteractive` attributes of the test stop with an error.
 To run the test, build the test.
