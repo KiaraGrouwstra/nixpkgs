@@ -16,6 +16,10 @@
   zstd,
   python3,
   hexdump,
+  pahole,
+  zlib,
+  runCommand,
+  cpio,
   src,
 }:
 let
@@ -35,7 +39,15 @@ let
     "rewind-time"
   ];
 
-  config = "${src}/guest/linux/config";
+  # The config of rewindvm, then `nixos-tests.config`. Remove from the
+  # config of rewindvm each symbol that the fragment sets again, so that
+  # the check in `configurePhase` reads one value for each symbol.
+  config = runCommand "rewindvm-guest-config" { } ''
+    fragment=${./nixos-tests.config}
+    sed -nE 's/^(# )?(CONFIG_[A-Za-z0-9_]+)[= ].*/\2/p' $fragment > syms
+    grep -vwFf syms ${src}/guest/linux/config > $out
+    cat $fragment >> $out
+  '';
 in
 stdenv.mkDerivation {
   pname = "rewindvm-guest-kernel";
@@ -58,6 +70,9 @@ stdenv.mkDerivation {
     zstd
     python3
     hexdump
+    cpio
+    pahole
+    zlib
   ];
 
   postPatch = ''
