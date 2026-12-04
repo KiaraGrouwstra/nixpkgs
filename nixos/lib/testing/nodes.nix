@@ -211,9 +211,19 @@ let
       virtualisation.vmVariant.disabledModules = [ ../../modules/testing/rewind-qemu-compat.nix ];
     }
     (
-      { config, pkgs, ... }:
+      {
+        config,
+        options,
+        pkgs,
+        ...
+      }:
       let
         qemu-common = import ../qemu-common.nix { inherit (pkgs) lib stdenv; };
+        # `containerTestModule` disables DHCP with `mkDefault`, but in QEMU
+        # the machine uses DHCP unless the test disables it.
+        qemuUsesDHCP =
+          config.networking.useDHCP
+          || options.networking.useDHCP.highestPrio >= (lib.mkDefault null).priority;
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
         vlans = lib.unique (map (i: i.vlan) interfaces);
       in
@@ -229,6 +239,9 @@ let
         # of QEMU. Some tests use `eth0` but send no traffic through it, thus
         # `eth0` here is a dummy device with the MAC address that QEMU gives
         # to its first network device.
+        # With DHCP, the machine gets an address and default routes from the
+        # user-mode network of QEMU. The dummy device gets the same address and
+        # routes, because some tests need a default route.
         # In QEMU, the network devices exist when the kernel starts. Thus
         # this service runs before `sysinit.target`, and the interfaces
         # exist before services such as `odhcpd` start.
@@ -258,6 +271,13 @@ let
             lib.optional (!config.networking.usePredictableInterfaceNames) ''
               ip link add eth0 address 52:54:00:12:34:56 type dummy
               ip link set eth0 up
+              ${lib.optionalString qemuUsesDHCP ''
+                ip addr add 10.0.2.15/24 dev eth0
+                ip route add default via 10.0.2.2 dev eth0
+              ''}
+              ${lib.optionalString (qemuUsesDHCP && config.networking.enableIPv6) ''
+                ip -6 route add default via fe80::2 dev eth0
+              ''}
             ''
             ++ map (vlan: ''
               # A container that starts before this service creates the
