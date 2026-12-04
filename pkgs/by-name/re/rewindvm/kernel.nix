@@ -85,6 +85,11 @@ stdenv.mkDerivation {
     KBUILD_BUILD_USER = "rewind";
     KBUILD_BUILD_HOST = "rewind";
     KBUILD_BUILD_TIMESTAMP = "1970-01-01";
+    # zstd compiles some functions with `target("bmi2")`. GCC then reads
+    # the stack protector canary at `%gs:0x28`, not at the global
+    # `__stack_chk_guard` that a kernel without SMP uses. The GS base of
+    # the guest is 0, so each call of such a function causes an oops.
+    KCFLAGS = "-DDYNAMIC_BMI2=0";
   };
 
   # `merge_config.sh` only warns when a symbol does not take. Fail if a
