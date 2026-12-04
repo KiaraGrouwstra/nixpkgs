@@ -213,6 +213,7 @@ let
     (
       { config, pkgs, ... }:
       let
+        qemu-common = import ../qemu-common.nix { inherit (pkgs) lib stdenv; };
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
         vlans = lib.unique (map (i: i.vlan) interfaces);
       in
@@ -220,6 +221,7 @@ let
         # The VM has no network device. Each interface of the test is one
         # end of a veth pair, and the other end is in the bridge `rewind-br<vlan>`,
         # where the containers of the test connect to the same VLAN.
+        # Each interface has the MAC address that QEMU gives to it.
         # The bridge has no address, thus the containers reach the machine
         # at its own address. The name has a prefix, because a test can
         # create a bridge such as `br1` in the machine.
@@ -264,7 +266,7 @@ let
               ip link set rewind-br${toString vlan} up
             '') vlans
             ++ lib.imap1 (n: i: ''
-              ip link add ${lib.escapeShellArg i.name} type veth peer name rewind-veth${toString n}
+              ip link add ${lib.escapeShellArg i.name} address ${qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber} type veth peer name rewind-veth${toString n}
               ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
             '') interfaces
           );
