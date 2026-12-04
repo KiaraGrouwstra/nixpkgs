@@ -215,6 +215,8 @@ Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
 The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes` and no `containers`.
 The machine has no kernel of its own and no network.
 The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is `rewind.vm.vendor`, the CPU vendor of the builder.
+The test script can run only in the system of the machine, thus the `driver` and `driverInteractive` attributes of the test stop with an error.
+To run the test, build the test.
 
 #### Configuring QEMU virtual machines {#ssec-nixos-test-qemu-vms}
 
