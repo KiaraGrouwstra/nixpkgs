@@ -66,6 +66,18 @@ in
         '';
       };
 
+      macAddresses = lib.mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        example = {
+          eth1 = "52:54:00:12:01:02";
+        };
+        description = ''
+          The MAC address of each network interface in {option}`virtualisation.allInterfaces`, by interface name.
+          An interface without an entry gets a random MAC address.
+        '';
+      };
+
     };
   };
 
@@ -116,7 +128,11 @@ in
         commandLineOptions = lib.cli.toCommandLineShellGNU { } {
           container-name = config.system.name;
           root-dir = cfg.rootDir;
-          interfaces-json = builtins.toJSON (lib.attrValues cfg.allInterfaces);
+          interfaces-json = builtins.toJSON (
+            map (
+              interface: interface // { macAddress = cfg.systemd-nspawn.macAddresses.${interface.name} or null; }
+            ) (lib.attrValues cfg.allInterfaces)
+          );
           init = "${config.system.build.toplevel}/init";
           cmdline-json = builtins.toJSON cfg.cmdline;
         };
