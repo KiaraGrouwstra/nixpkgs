@@ -146,6 +146,11 @@ let
       # for each other, thus the run hangs.
       systemd.globalEnvironment.GOMAXPROCS = lib.mkDefault "1";
       environment.variables.GOMAXPROCS = lib.mkDefault "1";
+      # `container-config.nix` sets this to true with `mkDefault`. But no
+      # host gives the VM a `resolv.conf`, and with this option
+      # `services.resolved` cannot be enabled. The priority is between
+      # `mkDefault` and a normal definition.
+      networking.useHostResolvConf = lib.mkOverride 999 false;
     }
     (
       { pkgs, ... }:
