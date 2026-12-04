@@ -123,6 +123,7 @@ def mk_veth(
     netns: Netns,
     container_intf_name: str,
     vlan: int,
+    mac_address: str | None = None,
 ) -> typing.Generator[None, None, None]:
     host_intf_name = f"{container_name}-{container_intf_name}"
     # If the names for systemd-nspawn containers are too long,
@@ -143,6 +144,7 @@ def mk_veth(
             "peer",
             "name",
             container_intf_name,
+            *(["address", mac_address] if mac_address else []),
             "netns",
             netns.name,
         )
@@ -190,6 +192,7 @@ def run(
                     netns=netns,
                     container_intf_name=interface["name"],
                     vlan=interface["vlan"],
+                    mac_address=interface.get("macAddress"),
                 )
             )
 

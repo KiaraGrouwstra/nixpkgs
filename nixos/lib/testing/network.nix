@@ -149,6 +149,22 @@ let
       boot.initrd.services.udev.rules = concatMapStrings (x: x + "\n") udevRules;
     };
 
+  # In QEMU, each network device has a MAC address from the VLAN and the
+  # node number. A container gets the same MAC address.
+  nspawnNetworkModule =
+    { config, pkgs, ... }:
+    let
+      qemu-common = import ../qemu-common.nix { inherit (pkgs) lib stdenv; };
+    in
+    {
+      virtualisation.systemd-nspawn.macAddresses = lib.mapAttrs' (
+        _: interface:
+        nameValuePair interface.name (
+          qemu-common.qemuNicMac interface.vlan config.virtualisation.test.nodeNumber
+        )
+      ) config.virtualisation.allInterfaces;
+    };
+
   nodeNumberModule = (
     regular@{ config, name, ... }:
     {
@@ -207,6 +223,11 @@ in
     extraBaseNodeModules = {
       imports = [
         qemuNetworkModule
+      ];
+    };
+    containerDefaults = {
+      imports = [
+        nspawnNetworkModule
       ];
     };
   };
