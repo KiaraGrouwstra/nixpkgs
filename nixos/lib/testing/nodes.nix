@@ -140,9 +140,42 @@ let
         "nodev"
         "nosuid"
       ];
-      # The VM has no network device.
-      virtualisation.vlans = lib.mkDefault [ ];
     }
+    (
+      { config, pkgs, ... }:
+      let
+        interfaces = lib.attrValues config.virtualisation.allInterfaces;
+        vlans = lib.unique (map (i: i.vlan) interfaces);
+      in
+      {
+        # The VM has no network device. Each interface of the test is one
+        # end of a veth pair, and the other end is in the bridge `br<vlan>`,
+        # where the containers of the test connect to the same VLAN.
+        # The bridge has no address, thus the containers reach the machine
+        # at its own address.
+        systemd.services.rewind-vlans = lib.mkIf (interfaces != [ ]) {
+          description = "Connect the interfaces of the test to their VLANs";
+          wantedBy = [ "network-pre.target" ];
+          before = [ "network-pre.target" ];
+          unitConfig.DefaultDependencies = false;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          path = [ pkgs.iproute2 ];
+          script = lib.concatLines (
+            map (vlan: ''
+              ip link add br${toString vlan} type bridge
+              ip link set br${toString vlan} up
+            '') vlans
+            ++ lib.imap1 (n: i: ''
+              ip link add ${lib.escapeShellArg i.name} type veth peer name rewind-veth${toString n}
+              ip link set rewind-veth${toString n} master br${toString i.vlan} up
+            '') interfaces
+          );
+        };
+      }
+    )
   ];
 
   # TODO (lib): Dedup with run.nix, add to lib/options.nix
