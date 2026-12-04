@@ -91,7 +91,11 @@ in
               "intel"
             ];
             default = "amd";
-            description = "The CPU vendor of the builder. A run on the CPU of a different vendor gives a different result.";
+            description = ''
+              The CPU vendor of the builder.
+              A run on the CPU of a different vendor gives a different result, thus the vendor is part of the test derivation, and the test builds only on a builder with the system feature `rewind-<vendor>`.
+              The evaluation cannot find the CPU of the builder, thus set this option to the vendor of the builder.
+            '';
           };
         };
       };
