@@ -8,17 +8,21 @@
   buildPackages,
   bc,
   bison,
+  cpio,
   elfutils,
   flex,
   hexdump,
   openssl,
+  pahole,
   perl,
   python3,
+  zlib,
   zstd,
 
   rewindvmSrc,
 
-  # Kconfig fragment merged after guest/linux/config.
+  # Kconfig fragment merged after guest/linux/config and
+  # nixos-tests.config.
   extraConfig ? "",
 }:
 
@@ -29,6 +33,7 @@ let
   # extra fragment must end with a newline.
   fragments = [
     "${guestDir}/config"
+    "${./nixos-tests.config}"
   ]
   ++ lib.optional (extraConfig != "") (
     writeText "rewindvm-extra-config" (
@@ -70,12 +75,15 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     bc
     bison
+    cpio
     elfutils
     flex
     hexdump
     openssl
+    pahole
     perl
     python3
+    zlib
     zstd
   ];
 
@@ -107,7 +115,8 @@ stdenv.mkDerivation (finalAttrs: {
     make olddefconfig
 
     # merge_config only warns when a symbol does not take or a line does
-    # not parse. Fail instead.
+    # not parse. Fail instead. A later fragment can set a symbol again:
+    # the last line of each symbol counts.
     failed=0
     while IFS= read -r line; do
       case "$line" in
@@ -120,7 +129,12 @@ stdenv.mkDerivation (finalAttrs: {
         *)
           echo "not a Kconfig line: $line"; failed=1 ;;
       esac
-    done < <(cat ${lib.escapeShellArgs fragments})
+    done < <(cat ${lib.escapeShellArgs fragments} | tac | awk '
+      match($0, /^(# )?CONFIG_[A-Za-z0-9_]+(=| is not set$)/) {
+        match($0, /CONFIG_[A-Za-z0-9_]+/)
+        if (seen[substr($0, RSTART, RLENGTH)]++) next
+      }
+      { print }')
     [ "$failed" = 0 ]
 
     runHook postConfigure
