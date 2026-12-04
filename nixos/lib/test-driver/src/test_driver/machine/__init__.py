@@ -2260,6 +2260,7 @@ class BootedMachine(SharedKernelMachine):
         self,
         out_dir: Path,
         name: str,
+        start_script: Path,
         tmp_dir: Path,
         logger: AbstractLogger,
         callbacks: list[Callable] | None = None,
@@ -2272,6 +2273,8 @@ class BootedMachine(SharedKernelMachine):
             callbacks=callbacks,
             keep_machine_state=False,
         )
+        # `start_script` is the `init` of the system.
+        self.system = start_script.parent
         self.booted = False
 
     @cached_property
@@ -2287,7 +2290,17 @@ class BootedMachine(SharedKernelMachine):
     def start(self) -> None:
         if self.booted:
             return
+        # Stage 2 of the system makes /run/booted-system before it starts
+        # systemd. Do not run the commands of the test in a different system,
+        # for example on the host when the driver runs outside the VM.
         _ = self.get_systemd_process
+        booted = Path("/run/booted-system").resolve()
+        if booted != self.system.resolve():
+            raise MachineError(
+                f"{self.name}: the driver does not run in the system of this machine "
+                f"(booted: {booted}, expected: {self.system}). "
+                "Build the test derivation, which runs the driver in the VM."
+            )
         # The other machines see `shared_dir` at /tmp/shared.
         shared = Path("/tmp/shared")
         if not shared.exists():
