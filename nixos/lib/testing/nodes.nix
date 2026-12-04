@@ -211,7 +211,11 @@ let
         # where the containers of the test connect to the same VLAN.
         # The bridge has no address, thus the containers reach the machine
         # at its own address.
-        systemd.services.rewind-vlans = lib.mkIf (interfaces != [ ]) {
+        # In QEMU, the first network device `eth0` is the user-mode network
+        # of QEMU. Some tests use `eth0` but send no traffic through it, thus
+        # `eth0` here is a dummy device with the MAC address that QEMU gives
+        # to its first network device.
+        systemd.services.rewind-vlans = {
           description = "Connect the interfaces of the test to their VLANs";
           wantedBy = [ "network-pre.target" ];
           before = [ "network-pre.target" ];
@@ -222,7 +226,11 @@ let
           };
           path = [ pkgs.iproute2 ];
           script = lib.concatLines (
-            map (vlan: ''
+            lib.optional (!config.networking.usePredictableInterfaceNames) ''
+              ip link add eth0 address 52:54:00:12:34:56 type dummy
+              ip link set eth0 up
+            ''
+            ++ map (vlan: ''
               ip link add br${toString vlan} type bridge
               ip link set br${toString vlan} up
             '') vlans
