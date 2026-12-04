@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ lib, nodes, ... }:
 
 {
   name = "romm";
@@ -42,7 +42,7 @@
 
     with subtest("backend API answers"):
         heartbeat = json.loads(machine.succeed("curl -sf http://127.0.0.1:8080/api/heartbeat"))
-        assert heartbeat["SYSTEM"]["VERSION"] == ${builtins.toJSON config.nodes.machine.services.romm.package.version}
+        assert heartbeat["SYSTEM"]["VERSION"] == ${builtins.toJSON nodes.machine.services.romm.package.version}
 
     with subtest("nginx serves the frontend and proxies the API"):
         machine.succeed("curl -sf http://localhost/ | grep -i romm > /dev/null")
