@@ -73,8 +73,12 @@ in
           };
           mem = mkOption {
             type = types.ints.positive;
-            default = 3072;
-            description = "The memory of the VM in MiB. The build directory is in memory too.";
+            default = if names == [ ] then 3072 else node.virtualisation.memorySize + 2048;
+            defaultText = lib.literalExpression "virtualisation.memorySize + 2048";
+            description = ''
+              The memory of the VM in MiB.
+              The default is the {option}`virtualisation.memorySize` of the machine plus 2048, because the build directory is in the memory of the VM too.
+            '';
           };
           cores = mkOption {
             type = types.ints.positive;
