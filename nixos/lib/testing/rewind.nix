@@ -5,7 +5,6 @@
   config,
   hostPkgs,
   lib,
-  nodes,
   ...
 }:
 let
@@ -102,7 +101,7 @@ in
         message = "`rewindvms` must have exactly one machine, because Rewind VM runs one system. It has: ${lib.concatStringsSep ", " names}.";
       }
       {
-        assertion = nodes == { };
+        assertion = config.nodes == { };
         message = "A test with `rewindvms` cannot have `nodes`.";
       }
     ];

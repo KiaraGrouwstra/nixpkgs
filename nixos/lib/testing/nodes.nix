@@ -439,7 +439,7 @@ in
             "Module argument `nodes.${name}.config` is deprecated. Use `nodes.${name}` instead."
             config;
       }
-    ) config.nodes;
+    ) (config.nodes // config.rewindvms);
 
     passthru.nodes = config.nodesCompat;
     passthru.containers = config.containers;
