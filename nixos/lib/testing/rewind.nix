@@ -68,6 +68,8 @@ in
             description = ''
               What moves the clock of the VM in addition to exits: the branch counter of the builder (`"branches"`), or nothing (`"exits"`).
               `"exits"` needs no performance counter on the builder.
+              With `"exits"`, the clock stops while the VM runs without exits. Thus a program that spins until a time passes hangs the test.
+              `"branches"` needs the performance counters of the builder in the sandbox, see [Running tests in Rewind VM](#ssec-nixos-test-rewind).
             '';
           };
           mem = mkOption {
