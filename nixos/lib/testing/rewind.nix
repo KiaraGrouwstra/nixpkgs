@@ -28,7 +28,7 @@ in
       The [{option}`containers`](#test-opt-containers) of the test run in the VM.
 
       The VM boots this system, and the test script runs as root in this system.
-      The system has no kernel of its own.
+      The system has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus {option}`boot.kernelPackages` must not be set, and the system does not load the modules in {option}`boot.kernelModules`.
       The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
       The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is [{option}`rewind.vm.vendor`](#test-opt-rewind.vm.vendor).
 

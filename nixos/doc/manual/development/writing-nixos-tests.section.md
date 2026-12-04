@@ -214,7 +214,7 @@ Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
 
 The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes`.
 The [`containers`](#test-opt-containers) of the test run in the VM.
-The machine has no kernel of its own.
+The machine has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus the test fails to evaluate if the machine sets `boot.kernelPackages`, and it gives a warning if `boot.kernelModules` is not empty.
 The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
 Thus the machine and the containers reach each other at their addresses, as nodes do.
 The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is `rewind.vm.vendor`, the CPU vendor of the builder.
