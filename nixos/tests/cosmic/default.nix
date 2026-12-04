@@ -4,11 +4,12 @@
   testName,
   enableAutologin,
   enableXWayland,
+  nodes,
   ...
 }:
 
 let
-  user = config.nodes.machine.users.users.alice;
+  user = nodes.machine.users.users.alice;
   logFilePath = "/home/${user.name}/${testName}";
   # Use `writeShellScriptBin` instead of `writeShellScript` so that the
   # process name in the journald log appears as 'cosmicTest[$pid]'
@@ -111,7 +112,7 @@ in
           from time import sleep
 
           machine.wait_for_unit("graphical.target", timeout=120)
-          machine.wait_until_succeeds("pgrep --uid ${config.nodes.machine.users.users.cosmic-greeter.name} --full cosmic-greeter", timeout=30)
+          machine.wait_until_succeeds("pgrep --uid ${nodes.machine.users.users.cosmic-greeter.name} --full cosmic-greeter", timeout=30)
           # Sleep for 10 seconds for ensuring that `greetd` loads the
           # password prompt for the login screen properly.
           sleep(10)
