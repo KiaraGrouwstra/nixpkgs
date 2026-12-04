@@ -2301,6 +2301,19 @@ class BootedMachine(SharedKernelMachine):
                 f"(booted: {booted}, expected: {self.system}). "
                 "Build the test derivation, which runs the driver in the VM."
             )
+        # On QEMU, the backdoor service has the default dependencies, thus the
+        # test script starts after `basic.target`, for example after the
+        # security wrappers. Wait for the same target here. The start job of
+        # `basic.target` is already in the queue, thus this command only waits
+        # for it.
+        cp = subprocess.run(
+            [str(self.system / "sw/bin/systemctl"), "start", "basic.target"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if cp.returncode != 0:
+            self.log(f"basic.target did not start: {cp.stderr.strip()}")
         # The other machines see `shared_dir` at /tmp/shared.
         shared = Path("/tmp/shared")
         if not shared.exists():
