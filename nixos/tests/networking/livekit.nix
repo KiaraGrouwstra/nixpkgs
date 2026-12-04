@@ -1,7 +1,7 @@
 {
-  config,
   lib,
   pkgs,
+  nodes,
   ...
 }:
 {
@@ -35,7 +35,7 @@
       machine.succeed("curl 127.0.0.1:8000 -L --fail")
 
     with subtest("Test locally distributed livekit service with ingress component"):
-      machine.succeed("${config.nodes.machine.system.build.toplevel}/specialisation/ingress/bin/switch-to-configuration test")
+      machine.succeed("${nodes.machine.system.build.toplevel}/specialisation/ingress/bin/switch-to-configuration test")
       machine.wait_for_unit("livekit-ingress.service")
       machine.wait_for_open_port(8080)
       machine.log(machine.succeed("curl --fail -X OPTIONS 127.0.0.1:8080/whip/test"))

@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  nodes,
+  ...
+}:
 
 {
   name = "flap-alerted";
@@ -88,7 +93,7 @@
     machine.wait_for_open_port(8699)
 
     resp = json.loads(machine.succeed("curl localhost:8699/capabilities"))
-    expected_version = "v${config.nodes.machine.services.flap-alerted.package.version}"
+    expected_version = "v${nodes.machine.services.flap-alerted.package.version}"
     assert resp["Version"] == expected_version
 
     for _ in range(10):

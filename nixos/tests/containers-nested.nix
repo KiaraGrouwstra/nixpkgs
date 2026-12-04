@@ -4,10 +4,11 @@
   lib,
   pkgs,
   config,
+  nodes,
   ...
 }:
 let
-  system = config.nodes.machine.nixpkgs.hostPlatform.system;
+  system = nodes.machine.nixpkgs.hostPlatform.system;
 in
 {
   options = {
