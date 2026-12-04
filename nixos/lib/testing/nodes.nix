@@ -218,10 +218,11 @@ let
       in
       {
         # The VM has no network device. Each interface of the test is one
-        # end of a veth pair, and the other end is in the bridge `br<vlan>`,
+        # end of a veth pair, and the other end is in the bridge `rewind-br<vlan>`,
         # where the containers of the test connect to the same VLAN.
         # The bridge has no address, thus the containers reach the machine
-        # at its own address.
+        # at its own address. The name has a prefix, because a test can
+        # create a bridge such as `br1` in the machine.
         # In QEMU, the first network device `eth0` is the user-mode network
         # of QEMU. Some tests use `eth0` but send no traffic through it, thus
         # `eth0` here is a dummy device with the MAC address that QEMU gives
@@ -259,12 +260,12 @@ let
             ++ map (vlan: ''
               # A container that starts before this service creates the
               # bridge with addresses. Remove them.
-              ip link add br${toString vlan} type bridge || ip addr flush dev br${toString vlan}
-              ip link set br${toString vlan} up
+              ip link add rewind-br${toString vlan} type bridge || ip addr flush dev rewind-br${toString vlan}
+              ip link set rewind-br${toString vlan} up
             '') vlans
             ++ lib.imap1 (n: i: ''
               ip link add ${lib.escapeShellArg i.name} type veth peer name rewind-veth${toString n}
-              ip link set rewind-veth${toString n} master br${toString i.vlan} up
+              ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
             '') interfaces
           );
         };
