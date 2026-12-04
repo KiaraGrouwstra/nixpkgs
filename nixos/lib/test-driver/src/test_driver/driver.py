@@ -242,12 +242,13 @@ class Driver:
         self.machines_rewind = [
             BootedMachine(
                 name=name,
+                start_script=rewind_config.start_script,
                 tmp_dir=tmp_dir,
                 logger=self.logger,
                 callbacks=[self.check_polling_conditions],
                 out_dir=self.out_dir,
             )
-            for name in self.config.rewind
+            for name, rewind_config in self.config.rewind.items()
         ]
 
         if self.config.containers and in_nix_sandbox():
