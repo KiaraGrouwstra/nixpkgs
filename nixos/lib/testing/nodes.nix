@@ -142,6 +142,24 @@ let
       ];
     }
     (
+      { config, options, ... }:
+      {
+        # The VM boots the kernel of Rewind, with no loadable modules. Thus
+        # the system cannot change the kernel or load modules.
+        assertions = [
+          {
+            assertion = options.boot.kernelPackages.highestPrio >= 1500;
+            message = "A machine in `rewindvms` runs the kernel of Rewind VM, thus `boot.kernelPackages` has no effect. Remove it.";
+          }
+        ];
+        # Modules of NixOS add kernel modules too, for example the bridge
+        # of Docker, thus this is a warning and not an assertion.
+        warnings =
+          lib.optional (config.boot.kernelModules != [ ])
+            "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in.";
+      }
+    )
+    (
       { config, pkgs, ... }:
       let
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
