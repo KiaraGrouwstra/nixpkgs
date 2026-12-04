@@ -204,6 +204,12 @@ let
             "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in.";
       }
     )
+    ../../modules/testing/rewind-qemu-compat.nix
+    {
+      # `vmVariant` adds `qemu-vm.nix`, which declares the same options as
+      # `rewind-qemu-compat.nix`.
+      virtualisation.vmVariant.disabledModules = [ ../../modules/testing/rewind-qemu-compat.nix ];
+    }
     (
       { config, pkgs, ... }:
       let
