@@ -77,8 +77,8 @@ in
           };
           cores = mkOption {
             type = types.ints.positive;
-            default = 4;
-            description = "The number of CPUs that the VM reports. The VM has one vCPU.";
+            default = 1;
+            description = "The number of CPUs that the VM reports. The VM has one vCPU, thus with a higher value a program can start more threads than can run, and a thread that spins while it waits for another hangs the test.";
           };
           vendor = mkOption {
             type = types.enum [
