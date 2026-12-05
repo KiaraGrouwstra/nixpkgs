@@ -75,7 +75,6 @@ in
       wantedBy = [ "remote-fs.target" ];
       serviceConfig = {
         Restart = "on-failure";
-        DynamicUser = true;
       };
     };
   };
