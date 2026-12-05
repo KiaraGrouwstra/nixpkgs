@@ -159,13 +159,20 @@ in
       restartTriggers = [ exports ];
       serviceConfig.StateDirectory = [ "nfs" ];
 
-      preStart = lib.optionalString cfg.createMountPoints ''
-        # create export directories:
-        # skip comments, take first col which may either be a quoted
-        # "foo bar" or just foo (-> man export)
-        sed '/^#.*/d;s/^"\([^"]*\)".*/\1/;t;s/[ ].*//' ${exports} \
-        | xargs -d '\n' mkdir -p
-      '';
+      preStart =
+        lib.optionalString cfg.createMountPoints ''
+          # create export directories:
+          # skip comments, take first col which may either be a quoted
+          # "foo bar" or just foo (-> man export)
+          sed '/^#.*/d;s/^"\([^"]*\)".*/\1/;t;s/[ ].*//' ${exports} \
+          | xargs -d '\n' mkdir -p
+        ''
+        # `rpc.mountd` stops if it reads the export table before it exists.
+        # `nfs-server` writes the table after `rpc.mountd` starts, thus write
+        # it here first.
+        + ''
+          ${pkgs.nfs-utils}/bin/exportfs -r
+        '';
     };
 
   };
