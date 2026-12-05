@@ -1779,6 +1779,30 @@ class SharedKernelMachine(BaseMachine):
     the shared directory at /tmp/shared.
     """
 
+    @staticmethod
+    def _shell_command(command: str, timeout: dt.timedelta | None) -> str:
+        """Build the shell command that `_execute` runs in the machine.
+
+        As in `QemuMachine`, `timeout` stops the command, and the status is
+        124. `subprocess.run` does not stop the command: it would raise an
+        exception, and the command would continue in the machine.
+
+        >>> print(SharedKernelMachine._shell_command("echo 'hi'", None))
+        set -eo pipefail; export USER=root HOME=/root DISPLAY=:0.0; source /etc/profile; set -u; echo 'hi'
+        >>> print(SharedKernelMachine._shell_command("true", dt.timedelta(seconds=10)))
+        set -eo pipefail; export USER=root HOME=/root DISPLAY=:0.0; source /etc/profile; set -u; timeout 10.0 bash -c 'set -euo pipefail; true'
+        """
+        if timeout is not None:
+            command = (
+                f"timeout {timeout.total_seconds()} "
+                f"bash -c {shlex.quote(f'set -euo pipefail; {command}')}"
+            )
+        return (
+            "set -eo pipefail; "
+            "export USER=root HOME=/root DISPLAY=:0.0; "
+            f"source /etc/profile; set -u; {command}"
+        )
+
     def wait_for_x(self, timeout: Duration = dt.timedelta(minutes=15)) -> None:
         """
         Wait until it is possible to connect to the X server.
@@ -2144,11 +2168,7 @@ class NspawnMachine(SharedKernelMachine):
         # NOTE If the test calls switch-to-configuration (with a differently configured specialization)
         # this will use the /etc/profile of the new specialisation while `QemuMachine` nodes
         # will continue to use the original /etc/profile.
-        command = (
-            "set -eo pipefail; "
-            "export USER=root HOME=/root DISPLAY=:0.0; "
-            f"source /etc/profile; set -u; {command}"
-        )
+        command = self._shell_command(command, timeout)
 
         cp = subprocess.run(
             [
@@ -2166,7 +2186,6 @@ class NspawnMachine(SharedKernelMachine):
                 command,
             ],
             env={},
-            timeout=timeout.total_seconds() if timeout is not None else None,
             stdout=subprocess.PIPE,
             text=True,
         )
@@ -2389,15 +2408,9 @@ class BootedMachine(SharedKernelMachine):
         timeout: dt.timedelta | None = dt.timedelta(minutes=15),
     ) -> tuple[int, str]:
         self.start()
-        command = (
-            "set -eo pipefail; "
-            "export USER=root HOME=/root DISPLAY=:0.0; "
-            f"source /etc/profile; set -u; {command}"
-        )
         cp = subprocess.run(
-            ["/bin/sh", "-c", command],
+            ["/bin/sh", "-c", self._shell_command(command, timeout)],
             env={},
-            timeout=timeout.total_seconds() if timeout is not None else None,
             stdout=subprocess.PIPE,
             text=True,
         )
