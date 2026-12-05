@@ -467,7 +467,9 @@ in
                 Whether other users read the files that the process creates, for
                 example a unix socket for clients that run as other users.
 
-                The systemd backend sets `UMask` to `0077` when this is `false`.
+                The systemd backend sets `UMask` to `0077`, and
+                `StateDirectoryMode`, `CacheDirectoryMode`, `LogsDirectoryMode`
+                and `RuntimeDirectoryMode` to `0700`, when this is `false`.
               '';
             };
             sharedIPC = mkOption {
@@ -520,6 +522,14 @@ in
         The description of each option gives the settings that the systemd
         backend derives, at a priority that a definition in
         `systemd.service.serviceConfig` overrides.
+
+        The systemd backend also sets `DynamicUser` when `security.capabilities`
+        is not `null` and has neither `CAP_SETUID` nor `CAP_SETGID`, `home` is
+        not `"write"`, and `sharedTmp`, `sharedIPC`, `privilegedPrograms` and
+        `setuidFiles` are `false`.
+        A dynamic user can write only to the directories that it owns, for
+        example the state directory of the service, and to the paths in
+        `writablePaths` that it can write to.
       '';
     };
     process = {

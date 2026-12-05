@@ -176,6 +176,12 @@ let
           systemd.service.serviceConfig.ProtectSystem = "full";
         };
       };
+      # A process that changes its user does not get a dynamic user
+      system.services.profile-setuid = {
+        process.argv = [ hello' ];
+        security.profile = { };
+        security.capabilities.CAP_SETUID = true;
+      };
 
       # irrelevant stuff
       system.stateVersion = "25.05";
@@ -266,7 +272,7 @@ runCommand "test-modular-service-systemd-units"
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
       # Unknown profile: no derived settings
-      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute UMask; do
+      for key in ProtectSystem ReadWritePaths ProtectHome PrivateTmp RestrictAddressFamilies PrivateNetwork IPAddressDeny PrivateDevices DevicePolicy DeviceAllow ProtectClock ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC SystemCallArchitectures LockPersonality RestrictNamespaces ProtectHostname NoNewPrivileges RestrictSUIDSGID MemoryDenyWriteExecute UMask StateDirectoryMode CacheDirectoryMode LogsDirectoryMode RuntimeDirectoryMode DynamicUser; do
         absent "$key" ${toplevel}/etc/systemd/system/foo.service
       done
 
@@ -325,6 +331,11 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'PrivateIPC=true' $unit
       grep -qx 'RemoveIPC=true' $unit
       grep -qx 'UMask=0077' $unit
+      for key in StateDirectoryMode CacheDirectoryMode LogsDirectoryMode RuntimeDirectoryMode; do
+        grep -qx "$key=0700" $unit
+      done
+      # Unknown capabilities: no `DynamicUser`
+      absent DynamicUser $unit
       grep -qx 'SystemCallArchitectures=native' $unit
       grep -qx 'LockPersonality=true' $unit
       grep -qx 'RestrictNamespaces=true' $unit
@@ -380,10 +391,11 @@ runCommand "test-modular-service-systemd-units"
       grep -qx 'DevicePolicy=closed' $unit
       [[ "$(grep '^DeviceAllow=' $unit)" == "$(printf '%s\n' 'DeviceAllow=/dev/kmsg r' 'DeviceAllow=/dev/net/tun rw')" ]]
       grep -qx 'ProtectClock=true' $unit
+      grep -qx 'DynamicUser=true' $unit
 
       # Write access to the home and shared temporary directories; overrides
       unit=${toplevel}/etc/systemd/system/profile-some-open.service
-      for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC UMask; do
+      for key in ProtectProc ProcSubset ProtectKernelTunables ProtectControlGroups SystemCallErrorNumber RestrictRealtime PrivateIPC RemoveIPC UMask StateDirectoryMode DynamicUser; do
         absent "$key" $unit
       done
       # `CAP_SYS_TIME` and `CAP_SYS_ADMIN`; user namespaces are allowed
@@ -404,6 +416,9 @@ runCommand "test-modular-service-systemd-units"
       absent PrivateNetwork $unit
       absent IPAddressDeny $unit
       absent ProtectClock $unit
+
+      # `CAP_SETUID`: no `DynamicUser`
+      absent DynamicUser ${toplevel}/etc/systemd/system/profile-setuid.service
 
       [[ ! -e ${toplevel}/etc/systemd/system/foo.socket ]]
       [[ ! -e ${toplevel}/etc/systemd/system/bar.socket ]]

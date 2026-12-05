@@ -62,7 +62,8 @@ let
   # A process cannot make a user namespace, in which it would have all
   # capabilities.
   userNamespacesDenied =
-    !allowUserNamespaces || (config.security.profile != null && !config.security.profile.namespaces.user);
+    !allowUserNamespaces
+    || (config.security.profile != null && !config.security.profile.namespaces.user);
   # The system calls of `@privileged` and `@mount`, with the capability that
   # each call needs. `userns`: a process can also make the call in a user
   # namespace that it owns, so the call is denied only when the process
@@ -288,6 +289,28 @@ let
     PrivateIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
     RemoveIPC = lib.mkIf (!profile.sharedIPC) (lib.mkDefault true);
     UMask = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0077");
+    # systemd ignores these settings for a directory that the service does
+    # not set.
+    StateDirectoryMode = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0700");
+    CacheDirectoryMode = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0700");
+    LogsDirectoryMode = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0700");
+    RuntimeDirectoryMode = lib.mkIf (!profile.sharedFiles) (lib.mkDefault "0700");
+    # `DynamicUser` also sets `ProtectSystem = "strict"`, `ProtectHome =
+    # "read-only"`, `PrivateTmp`, `RemoveIPC`, `NoNewPrivileges` and
+    # `RestrictSUIDSGID`. Thus it is set only when the profile does not need
+    # more access than these settings give.
+    # A process that changes its user, or a process with unknown
+    # capabilities, can need to start as `root`.
+    DynamicUser = lib.mkIf (
+      caps != null
+      && lacks "CAP_SETUID"
+      && lacks "CAP_SETGID"
+      && profile.home != "write"
+      && !profile.sharedTmp
+      && !profile.sharedIPC
+      && !profile.privilegedPrograms
+      && !profile.setuidFiles
+    ) (lib.mkDefault true);
   };
   # The names of the address families that are `true`.
   # `sd_notify` uses a unix socket.
