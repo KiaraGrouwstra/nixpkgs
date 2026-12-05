@@ -214,7 +214,7 @@ Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
 
 The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes`.
 The [`containers`](#test-opt-containers) of the test run in the VM.
-The machine has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus the test fails to evaluate if the machine sets `boot.kernelPackages`, and it gives a warning if `boot.kernelModules` is not empty.
+The machine has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus `boot.kernelPackages` has no effect, and the machine does not load the modules in `boot.kernelModules`. A value in these options gives a warning.
 The VM has one vCPU, and a thread gives it up only when the thread makes a system call that Rewind VM sees. Thus a program that spins while it waits for another thread hangs the test. Go programs do this when `GOMAXPROCS` is more than 1. Thus the VM reports one CPU, and the machine sets `GOMAXPROCS` to 1 for its services and shells, also when [`rewind.vm.cores`](#test-opt-rewind.vm.cores) is higher.
 containerd starts each shim with `GOMAXPROCS` set to 2, and the shim starts itself again with 4. These values replace the inherited value, thus the machine changes both to 1 in `virtualisation.containerd.package` and in the containerd of `virtualisation.docker.package`.
 The VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
