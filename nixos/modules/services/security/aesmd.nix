@@ -121,7 +121,7 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion = !(config.boot.specialFileSystems."/dev".options ? "noexec");
+        assertion = !(lib.elem "noexec" (config.boot.specialFileSystems."/dev".options or [ ]));
         message = "SGX requires exec permission for /dev";
       }
     ];
