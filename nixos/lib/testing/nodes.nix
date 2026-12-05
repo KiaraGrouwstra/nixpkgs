@@ -126,8 +126,8 @@ let
       key = "base-nspawn";
       # PAM requires setuid and doesn't work in the build sandbox.
       # https://github.com/NixOS/nix/blob/959c244a1265f4048390f3ad21679219d7b27a99/src/libstore/unix/build/linux-derivation-builder.cc#L63
-      # The VM of Rewind has its own kernel, thus PAM works there.
-      services.openssh.settings.UsePAM = false;
+      # A default, because a test can set this option on a node.
+      services.openssh.settings.UsePAM = lib.mkDefault false;
     }
   ];
   baseRewindOS = baseOS [
