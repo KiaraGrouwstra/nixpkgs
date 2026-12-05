@@ -54,6 +54,10 @@ let
     {
       imports = [ ../../modules/testing/rewind-qemu-compat.nix ];
       networking.useHostResolvConf = lib.mkOverride 999 false;
+      # A QEMU node can set its clock, for example with an NTP daemon.
+      # systemd-nspawn removes `CAP_SYS_TIME`. The container shares the
+      # clock of the VM, and the VM is only for the test.
+      virtualisation.systemd-nspawn.options = [ "--capability=CAP_SYS_TIME" ];
       services.openssh.startWhenNeeded = lib.mkOverride 999 false;
       systemd.services.rewind-eth0 = lib.mkIf (!config.networking.usePredictableInterfaceNames) {
         description = "Add the eth0 of a QEMU node";
