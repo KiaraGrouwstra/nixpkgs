@@ -196,18 +196,16 @@ let
       { config, options, ... }:
       {
         # The VM boots the kernel of Rewind, with no loadable modules. Thus
-        # the system cannot change the kernel or load modules.
-        assertions = [
-          {
-            assertion = options.boot.kernelPackages.highestPrio >= 1500;
-            message = "A machine in `rewindvms` runs the kernel of Rewind VM, thus `boot.kernelPackages` has no effect. Remove it.";
-          }
-        ];
-        # Modules of NixOS add kernel modules too, for example the bridge
-        # of Docker, thus this is a warning and not an assertion.
+        # the system cannot change the kernel or load modules. Tests set a
+        # kernel for a feature that the kernel of Rewind VM can also have,
+        # and modules of NixOS add kernel modules, for example the bridge of
+        # Docker. Thus these are warnings and not assertions.
         warnings =
-          lib.optional (config.boot.kernelModules != [ ])
-            "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in.";
+          lib.optional (options.boot.kernelPackages.highestPrio < 1500)
+            "A machine in `rewindvms` runs the kernel of Rewind VM, thus `boot.kernelPackages` has no effect. A feature that needs this kernel works only if the kernel of Rewind VM has it."
+          ++
+            lib.optional (config.boot.kernelModules != [ ])
+              "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in.";
       }
     )
     ../../modules/testing/rewind-qemu-compat.nix
