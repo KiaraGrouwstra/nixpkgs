@@ -39,7 +39,7 @@ let
 
       theOnlyMachine =
         let
-          exactlyOneMachine = lib.length (lib.attrValues config.nodes) == 1;
+          exactlyOneMachine = lib.length (lib.attrValues config.qemuNodes) == 1;
           allMachineNames = lib.attrNames config.allMachines;
         in
         lib.optional (exactlyOneMachine && !lib.elem "machine" allMachineNames) "machine";
