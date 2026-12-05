@@ -8,6 +8,7 @@ import re
 import selectors
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -2259,6 +2260,13 @@ class NspawnMachine(SharedKernelMachine):
         if self.machine_sock_path is not None and self.machine_sock_path.exists():
             self.machine_sock_path.unlink()
 
+        # A container that starts again has a new PID 1. Forget the state of
+        # the container that ran before.
+        with self._notify_lock:
+            self._notify_ready = False
+            self._notify_leader_pid = None
+        self.__dict__.pop("get_systemd_process", None)
+
         self.machine_sock = socket.socket(family=socket.AF_UNIX, type=socket.SOCK_DGRAM)
         self.machine_sock.bind(str(self.machine_sock_path))
 
@@ -2306,6 +2314,25 @@ class NspawnMachine(SharedKernelMachine):
         if self.process is None:
             return
         self.systemctl("poweroff")
+        self.wait_for_shutdown()
+
+    def crash(self) -> None:
+        """
+        Simulate a sudden power failure: stop PID 1 of the container with
+        `SIGKILL`. The kernel then stops all processes of the container.
+
+        Unlike in QEMU, data that is not on the disk yet stays in the page
+        cache of the shared kernel, and is not lost.
+        """
+        if self.process is None:
+            return
+
+        self.log("forced crash")
+        with self._notify_lock:
+            leader_pid = self._notify_leader_pid
+        if leader_pid is None:
+            leader_pid = self.get_systemd_process
+        os.kill(leader_pid, signal.SIGKILL)
         self.wait_for_shutdown()
 
     def wait_for_shutdown(self, timeout: dt.timedelta | None = None) -> None:
