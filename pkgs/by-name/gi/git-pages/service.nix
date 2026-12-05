@@ -89,15 +89,12 @@ in
       restartTriggers = [ config.configData."${configFile}".source ];
 
       serviceConfig = {
-        Restart = "always";
-
         StateDirectory = name;
         WorkingDirectory = "%S/${name}";
 
         LoadCredential = lib.optional (cfg.secretFile != null) "secrets.toml:${cfg.secretFile}";
 
         User = name;
-        DynamicUser = true;
       };
     };
   };
