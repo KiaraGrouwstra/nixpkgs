@@ -41,7 +41,7 @@ with lib;
     security.audit.enable = false;
 
     # Use the host's nix-daemon.
-    environment.variables.NIX_REMOTE = "daemon";
+    environment.variables.NIX_REMOTE = mkDefault "daemon";
 
   };
 
