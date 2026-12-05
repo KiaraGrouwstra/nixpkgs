@@ -5,6 +5,7 @@
   config,
   hostPkgs,
   lib,
+  options,
   ...
 }:
 let
@@ -14,6 +15,49 @@ let
   name = lib.head names;
   node = config.rewindvms.${name};
   init = "${node.system.build.toplevel}/init";
+
+  # The definitions of `nodes`, with their files, but only the machines
+  # that `keep` accepts.
+  nodeDefinitions =
+    keep:
+    lib.mkMerge (
+      map (
+        d:
+        lib.mkDefinition {
+          inherit (d) file;
+          value = lib.filterAttrs (n: _: keep n) d.value;
+        }
+      ) options.nodes.definitionsWithLocations
+    );
+
+  # A QEMU node has `eth0` with user-mode networking, and some tests use
+  # it. A container has no `eth0`. A test can also set the QEMU options of
+  # the node.
+  containerFromNode =
+    { config, pkgs, ... }:
+    {
+      imports = [ ../../modules/testing/rewind-qemu-compat.nix ];
+      networking.useHostResolvConf = lib.mkOverride 999 false;
+      services.openssh.startWhenNeeded = lib.mkOverride 999 false;
+      systemd.services.rewind-eth0 = lib.mkIf (!config.networking.usePredictableInterfaceNames) {
+        description = "Add the eth0 of a QEMU node";
+        wantedBy = [ "sysinit.target" ];
+        before = [
+          "sysinit.target"
+          "network-pre.target"
+        ];
+        unitConfig.DefaultDependencies = false;
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        path = [ pkgs.iproute2 ];
+        script = ''
+          ip link add eth0 address 52:54:00:12:34:56 type dummy
+          ip link set eth0 up
+        '';
+      };
+    };
 in
 {
   options.rewindvms = mkOption {
@@ -36,6 +80,33 @@ in
   };
 
   options.rewind = {
+    fromNodes = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "machine";
+      description = ''
+        A machine of [{option}`nodes`](#test-opt-nodes) to run in Rewind VM.
+        This machine moves to [{option}`rewindvms`](#test-opt-rewindvms), and the other machines of `nodes` move to [{option}`containers`](#test-opt-containers).
+        Thus a test that is written for QEMU VMs can run in Rewind VM without changes:
+
+        ```nix
+        nixosTests.docker.extend {
+          modules = [
+            {
+              rewind.fromNodes = "docker";
+              rewind.vm.vendor = "intel";
+            }
+          ];
+        }
+        ```
+
+        The machines keep their names, and the test reads them from the `nodes` module argument as before.
+        The machines that move get [{option}`defaults`](#test-opt-defaults), but not the options that the test framework gives only to QEMU VMs.
+        A machine that moves to `containers` gets an `eth0` with no addresses when {option}`networking.usePredictableInterfaceNames` is false, as a QEMU VM has one.
+        A test that needs a feature of QEMU, for example a disk or a boot loader, can fail.
+      '';
+    };
+
     package = lib.mkPackageOption hostPkgs "rewindvm" { };
 
     vm = mkOption {
@@ -73,11 +144,28 @@ in
           };
           mem = mkOption {
             type = types.ints.positive;
-            default = if names == [ ] then 3072 else node.virtualisation.memorySize + 2048;
-            defaultText = lib.literalExpression "virtualisation.memorySize + 2048";
+            default =
+              let
+                # Only the machines that move from `nodes`: other containers
+                # have no `virtualisation.memorySize`.
+                fromNodes = lib.optionals (cfg.fromNodes != null) (
+                  map (n: config.containers.${n}) (lib.attrNames (removeAttrs config.nodes [ cfg.fromNodes ]))
+                );
+              in
+              if names == [ ] then
+                3072
+              else
+                lib.foldl' (sum: c: sum + c.virtualisation.memorySize) (
+                  node.virtualisation.memorySize + 2048
+                ) fromNodes;
+            defaultText = lib.literalMD ''
+              The `virtualisation.memorySize` of the machine in `rewindvms` plus 2048.
+              With `rewind.fromNodes`, plus the `virtualisation.memorySize` of each machine that moves to `containers`.
+            '';
             description = ''
               The memory of the VM in MiB.
               The default is the {option}`virtualisation.memorySize` of the machine plus 2048, because the build directory is in the memory of the VM too.
+              With [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes), the default also adds the `virtualisation.memorySize` of each machine that moves to `containers`.
             '';
           };
           cores = mkOption {
@@ -102,34 +190,52 @@ in
     };
   };
 
-  config = lib.mkIf (config.rewindvms != { }) {
-    assertions = [
-      {
-        assertion = lib.length names == 1;
-        message = "`rewindvms` must have exactly one machine, because Rewind VM runs one system. It has: ${lib.concatStringsSep ", " names}.";
-      }
-      {
-        assertion = config.nodes == { };
-        message = "A test with `rewindvms` cannot have `nodes`.";
-      }
-    ];
+  config = lib.mkMerge [
+    (lib.mkIf (cfg.fromNodes != null) {
+      assertions = [
+        {
+          assertion = config.nodes ? ${cfg.fromNodes};
+          message = "`rewind.fromNodes` is `${cfg.fromNodes}`, but `nodes` has no such machine. It has: ${lib.concatStringsSep ", " (lib.attrNames config.nodes)}.";
+        }
+      ];
+      qemuNodes = { };
+      rewindvms = nodeDefinitions (n: n == cfg.fromNodes);
+      containers = lib.mkMerge [
+        (nodeDefinitions (n: n != cfg.fromNodes))
+        (lib.mapAttrs (_: _: containerFromNode) (removeAttrs config.nodes [ cfg.fromNodes ]))
+      ];
+    })
+    (lib.mkIf (config.rewindvms != { }) {
+      assertions = [
+        {
+          assertion = lib.length names == 1;
+          message = "`rewindvms` must have exactly one machine, because Rewind VM runs one system. It has: ${lib.concatStringsSep ", " names}.";
+        }
+        {
+          assertion = config.qemuNodes == { };
+          message = "A test with `rewindvms` cannot have `nodes`.";
+        }
+      ];
 
-    # The driver runs as root in the VM, thus systemd-nspawn needs no `uid-range` sandbox.
-    # Rewind VM cannot boot a system in that sandbox.
-    requiredFeatures.uid-range = lib.mkDefault false;
+      # The driver runs as root in the VM, thus systemd-nspawn needs no `uid-range` sandbox.
+      # Rewind VM cannot boot a system in that sandbox.
+      requiredFeatures.uid-range = lib.mkDefault false;
 
-    rawTestDerivation = lib.mkForce (
-      lib.overrideDerivation
-        (cfg.package.lib.inRewind cfg.vm (hostPkgs.stdenv.mkDerivation config.rawTestDerivationArg))
-        (_: {
-          rewindBoot = init;
-        })
-    );
+      rawTestDerivation = lib.mkForce (
+        lib.overrideDerivation
+          (cfg.package.lib.inRewind cfg.vm (
+            hostPkgs.stdenv.mkDerivation config.rawTestDerivationArg
+          ))
+          (_: {
+            rewindBoot = init;
+          })
+      );
 
-    driverConfiguration.rewind = lib.mapAttrs (n: _: {
-      name = n;
-      # The VM starts the system, not the driver.
-      start_script = init;
-    }) config.rewindvms;
-  };
+      driverConfiguration.rewind = lib.mapAttrs (n: _: {
+        name = n;
+        # The VM starts the system, not the driver.
+        start_script = init;
+      }) config.rewindvms;
+    })
+  ];
 }

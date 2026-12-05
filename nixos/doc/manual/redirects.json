@@ -2440,6 +2440,9 @@
   "test-opt-rewindvms": [
     "index.html#test-opt-rewindvms"
   ],
+  "test-opt-rewind.fromNodes": [
+    "index.html#test-opt-rewind.fromNodes"
+  ],
   "test-opt-rewind.vm": [
     "index.html#test-opt-rewind.vm"
   ],

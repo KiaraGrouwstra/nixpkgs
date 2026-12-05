@@ -89,7 +89,7 @@ in
       vms = lib.mapAttrs (name: value: {
         inherit name;
         start_script = lib.getExe value.system.build.vm;
-      }) config.nodes;
+      }) config.qemuNodes;
       containers = lib.mapAttrs (name: value: {
         inherit name;
         start_script = lib.getExe value.system.build.nspawn;
@@ -97,7 +97,7 @@ in
       vlans = lib.unique (
         lib.concatMap (
           m: (m.virtualisation.vlans ++ (lib.mapAttrsToList (_: v: v.vlan) m.virtualisation.interfaces))
-        ) (lib.attrValues config.nodes ++ lib.attrValues config.containers)
+        ) (lib.attrValues config.qemuNodes ++ lib.attrValues config.containers)
       );
       global_timeout = config.globalTimeout;
       test_script = hostPkgs.writeText "test-script" config.testScriptString;
