@@ -148,6 +148,40 @@ let
       environment.variables.GOMAXPROCS = lib.mkDefault "1";
     }
     (
+      { pkgs, ... }:
+      let
+        # containerd starts each shim with `GOMAXPROCS=2`, and the shim
+        # starts itself again with `GOMAXPROCS=4`. These values come after
+        # the inherited environment, thus they replace `GOMAXPROCS=1` and
+        # the start of a container hangs. Set both values to 1.
+        patchContainerd =
+          containerd:
+          containerd.overrideAttrs (old: {
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace core/runtime/v2/command.go \
+                --replace-fail '"GOMAXPROCS=2"' '"GOMAXPROCS=1"'
+              substituteInPlace cmd/containerd-shim-runc-v2/manager/manager_linux.go \
+                --replace-fail '"GOMAXPROCS=4"' '"GOMAXPROCS=1"'
+            '';
+          });
+      in
+      {
+        # `apply` changes the package that the node sets, thus a node can
+        # still select a containerd or Docker version.
+        options.virtualisation.containerd.package = lib.mkOption {
+          apply = patchContainerd;
+        };
+        options.virtualisation.docker.package = lib.mkOption {
+          apply =
+            package:
+            if package ? override && lib.functionArgs package.override ? containerd then
+              package.override { containerd = patchContainerd pkgs.containerd; }
+            else
+              package;
+        };
+      }
+    )
+    (
       { config, options, ... }:
       {
         # The VM boots the kernel of Rewind, with no loadable modules. Thus
