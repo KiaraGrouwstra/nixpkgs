@@ -89,10 +89,6 @@ let
     {
       key = "container-test";
 
-      # PAM requires setuid and doesn't work in the build sandbox.
-      # https://github.com/NixOS/nix/blob/959c244a1265f4048390f3ad21679219d7b27a99/src/libstore/unix/build/linux-derivation-builder.cc#L63
-      services.openssh.settings.UsePAM = false;
-
       # Networking for tests is statically configured by default.
       # dhcpcd times out after blocking for a long time, which slows down tests.
       # See https://github.com/NixOS/nixpkgs/pull/478109#discussion_r2867570799
@@ -126,6 +122,13 @@ let
     ../../modules/virtualisation/nspawn-container
     config.containerDefaults
     containerTestModule
+    {
+      key = "base-nspawn";
+      # PAM requires setuid and doesn't work in the build sandbox.
+      # https://github.com/NixOS/nix/blob/959c244a1265f4048390f3ad21679219d7b27a99/src/libstore/unix/build/linux-derivation-builder.cc#L63
+      # The VM of Rewind has its own kernel, thus PAM works there.
+      services.openssh.settings.UsePAM = false;
+    }
   ];
   baseRewindOS = baseOS [
     containerTestModule
@@ -151,6 +154,9 @@ let
       # `services.resolved` cannot be enabled. The priority is between
       # `mkDefault` and a normal definition.
       networking.useHostResolvConf = lib.mkOverride 999 false;
+      # `container-config.nix` also sets this to true with `mkDefault`. A
+      # QEMU node has `sshd.service`, and tests wait for that unit.
+      services.openssh.startWhenNeeded = lib.mkOverride 999 false;
     }
     (
       { pkgs, ... }:
