@@ -285,8 +285,9 @@ let
             ''
             ++ map (vlan: ''
               # A container that starts before this service creates the
-              # bridge with addresses. Remove them.
-              ip link add rewind-br${toString vlan} type bridge || ip addr flush dev rewind-br${toString vlan}
+              # bridge. The bridge has no addresses, see `bridge_addresses`
+              # in the test driver.
+              ip link add rewind-br${toString vlan} type bridge || true
               ip link set rewind-br${toString vlan} up
             '') vlans
             ++ lib.imap1 (n: i: ''
