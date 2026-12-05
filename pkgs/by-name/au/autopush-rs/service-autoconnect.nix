@@ -59,9 +59,6 @@ in
         wantedBy = [ "multi-user.target" ];
         serviceConfig = {
           Restart = "on-failure";
-
-          DynamicUser = true;
-          StateDirectoryMode = 0700;
           RuntimeDirectoryMode = 755;
         };
       };
