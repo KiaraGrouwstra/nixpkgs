@@ -165,6 +165,42 @@ in
       '';
     };
 
+    # Like the udev rule of `networking.tempAddresses`. A container has no
+    # udev, and its interfaces exist before `systemd-sysctl` sets the
+    # default value, so that the default value does not apply to them. The
+    # interfaces in `networking.interfaces` get their value from
+    # `systemd-sysctl`.
+    systemd.services.nspawn-ipv6-tempaddr = lib.mkIf (!config.systemd.network.enable) {
+      description = "Set use_tempaddr on the interfaces of the container";
+      unitConfig.DefaultDependencies = false;
+      wantedBy = [ "sysinit.target" ];
+      after = [ "systemd-sysctl.service" ];
+      before = [
+        "sysinit.target"
+        "network-pre.target"
+        "shutdown.target"
+      ];
+      conflicts = [ "shutdown.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        [ -e /proc/sys/net/ipv6/conf/default/use_tempaddr ] || exit 0
+        value=$(cat /proc/sys/net/ipv6/conf/default/use_tempaddr)
+        for dir in /proc/sys/net/ipv6/conf/*; do
+          case "''${dir##*/}" in
+            all | default ${
+              lib.concatMapStrings (name: "| ${lib.escapeShellArg name} ") (
+                lib.attrNames config.networking.interfaces
+              )
+            }) ;;
+            *) echo "$value" > "$dir/use_tempaddr" ;;
+          esac
+        done
+      '';
+    };
+
     system.build.nspawn =
       let
         run-nspawn = pkgs.callPackage ./run-nspawn { };
