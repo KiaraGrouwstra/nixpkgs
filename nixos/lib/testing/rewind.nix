@@ -16,6 +16,22 @@ let
   node = config.rewindvms.${name};
   init = "${node.system.build.toplevel}/init";
 
+  # The VM has the store of the test, but no Nix database. The builder runs
+  # as root in the system of the machine, thus it registers the closure of
+  # the system before the driver starts. A QEMU VM does this in the
+  # `register-nix-paths` service, with a path on the kernel command line,
+  # but Rewind VM sets no command line. A reference from the system to the
+  # registration would make a cycle. The services of the system start at
+  # the same time as the builder, thus a service that uses the database
+  # early in boot can see it empty.
+  regInfo = hostPkgs.closureInfo { rootPaths = [ node.system.build.toplevel ]; };
+  registerPaths = lib.extends (_: prev: {
+    buildCommand = ''
+      ${lib.getExe' node.nix.package.out "nix-store"} --load-db < ${regInfo}/registration
+    ''
+    + prev.buildCommand;
+  }) config.rawTestDerivationArg;
+
   # The definitions of `nodes`, with their files, but only the machines
   # that `keep` accepts.
   nodeDefinitions =
@@ -224,7 +240,9 @@ in
       rawTestDerivation = lib.mkForce (
         lib.overrideDerivation
           (cfg.package.lib.inRewind cfg.vm (
-            hostPkgs.stdenv.mkDerivation config.rawTestDerivationArg
+            hostPkgs.stdenv.mkDerivation (
+              if node.nix.enable then registerPaths else config.rawTestDerivationArg
+            )
           ))
           (_: {
             rewindBoot = init;
