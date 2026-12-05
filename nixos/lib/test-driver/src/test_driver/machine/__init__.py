@@ -2379,6 +2379,9 @@ class BootedMachine(SharedKernelMachine):
         # `start_script` is the `init` of the system.
         self.system = start_script.parent
         self.booted = False
+        # Each command runs in a session of its own. `release` stops the
+        # processes that are still in these sessions.
+        self.sessions: set[int] = set()
 
     @cached_property
     def get_systemd_process(self) -> int:
@@ -2435,19 +2438,52 @@ class BootedMachine(SharedKernelMachine):
         timeout: dt.timedelta | None = dt.timedelta(minutes=15),
     ) -> tuple[int, str]:
         self.start()
-        cp = subprocess.run(
+        with subprocess.Popen(
             ["/bin/sh", "-c", self._shell_command(command, timeout)],
             env={},
             stdout=subprocess.PIPE,
             text=True,
-        )
-        return (cp.returncode, cp.stdout)
+            start_new_session=True,
+        ) as process:
+            self.sessions.add(process.pid)
+            stdout, _ = process.communicate()
+        return (process.returncode, stdout)
 
     def ssh_backdoor_command(self) -> str:
         raise MachineError(f"{self.name}: a booted machine has no SSH backdoor")
 
+    def session_processes(self) -> list[int]:
+        """The live processes in the sessions of the commands."""
+        pids = []
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                # The fields after the name: state, ppid, pgrp, session.
+                fields = stat.read_text().rsplit(")", 1)[1].split()
+            except (OSError, IndexError):
+                continue
+            if fields[0] != "Z" and int(fields[3]) in self.sessions:
+                pids.append(int(stat.parent.name))
+        return pids
+
     def release(self) -> None:
-        pass
+        """
+        Stop the processes that the commands left, for example a command
+        in the background, as the release of a VM stops its processes.
+        Wait until they stop. A process can need the other machines while
+        it stops, for example to release a lock on an NFS server. Thus the
+        driver releases this machine before the other machines.
+        """
+        deadline = time.monotonic() + 60
+        while pids := self.session_processes():
+            if time.monotonic() > deadline:
+                self.log(f"processes did not stop: {pids}")
+                return
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.1)
 
     def shutdown(self) -> None:
         # A power off of the system also stops the driver.

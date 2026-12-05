@@ -337,7 +337,11 @@ class Driver:
     def __exit__(self, *_: Any) -> None:
         with self.logger.nested("cleanup"):
             self.race_timer.cancel()
-            for machine in self.machines:
+            # Release the booted machines first: their processes can need
+            # the other machines while they stop.
+            for machine in sorted(
+                self.machines, key=lambda m: not isinstance(m, BootedMachine)
+            ):
                 try:
                     machine.release()
                 except Exception as e:
