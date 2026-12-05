@@ -264,6 +264,11 @@ class Driver:
                 keep_machine_state=self.keep_machine_state,
                 callbacks=[self.check_polling_conditions],
                 out_dir=self.out_dir,
+                # With a Rewind VM machine, the containers run in the
+                # machine, thus the bridges are in the machine and not on
+                # the host. An address on a bridge would be an address of
+                # the machine on a VLAN where the machine has no interface.
+                bridge_addresses=not self.config.rewind,
             )
             for name, container_config in self.config.containers.items()
         ]

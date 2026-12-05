@@ -56,12 +56,18 @@ def vlan_lock(vlan: int) -> typing.Generator[None, None, None]:
 
 
 @contextlib.contextmanager
-def ensure_vlan_bridge(vlan: int) -> typing.Generator[str, None, None]:
+def ensure_vlan_bridge(
+    vlan: int, addresses: bool = True
+) -> typing.Generator[str, None, None]:
     """
     Ensure a bridge for the given vlan exists, and create one if it does not.
 
     Note that this bridge may get used by other containers, so we're careful
     to not delete it unless we're sure nobody else is using it.
+
+    If `addresses` is false, a new bridge gets no addresses. Use this when
+    the bridge is not on the host of the test, for example in a machine
+    that runs the containers.
     """
     # These IP addresses correspond to the static IP assignment logic in
     # <nixos/lib/testing/network.nix>.
@@ -80,8 +86,9 @@ def ensure_vlan_bridge(vlan: int) -> typing.Generator[str, None, None]:
                 logger.info("creating bridge %s", bridge_name)
                 run_ip("link", "add", bridge_name, "type", "bridge")
                 run_ip("link", "set", bridge_name, "up")
-                run_ip("addr", "add", ipv4_addr, "dev", bridge_name)
-                run_ip("addr", "add", ipv6_addr, "dev", bridge_name)
+                if addresses:
+                    run_ip("addr", "add", ipv4_addr, "dev", bridge_name)
+                    run_ip("addr", "add", ipv6_addr, "dev", bridge_name)
 
             if tap_path.exists():
                 logger.info(f"attaching {tap_name} to {bridge_name}")
@@ -124,6 +131,7 @@ def mk_veth(
     container_intf_name: str,
     vlan: int,
     mac_address: str | None = None,
+    bridge_addresses: bool = True,
 ) -> typing.Generator[None, None, None]:
     host_intf_name = f"{container_name}-{container_intf_name}"
     # If the names for systemd-nspawn containers are too long,
@@ -133,7 +141,7 @@ def mk_veth(
         hashed = hashlib.sha256(host_intf_name.encode()).hexdigest()[:6]
         host_intf_name = f"{host_intf_name[:8]}-{hashed}"
 
-    with ensure_vlan_bridge(vlan) as bridge_name:
+    with ensure_vlan_bridge(vlan, bridge_addresses) as bridge_name:
         logger.info("creating interface %s", host_intf_name)
         run_ip(
             "link",
@@ -165,6 +173,7 @@ def run(
     nspawn_options: list[str],
     init: str,
     cmdline: list[str],
+    bridge_addresses: bool = True,
 ) -> None:
     logging.basicConfig(
         format=f"nixos-nspawn({container_name}): %(message)s",
@@ -193,6 +202,7 @@ def run(
                     container_intf_name=interface["name"],
                     vlan=interface["vlan"],
                     mac_address=interface.get("macAddress"),
+                    bridge_addresses=bridge_addresses,
                 )
             )
 
@@ -288,6 +298,9 @@ def main():
         nspawn_options=nspawn_options,
         init=args.init,
         cmdline=args.cmdline,
+        # The test driver sets this to 0 when the containers run in a
+        # machine of the test, and not on the host.
+        bridge_addresses=os.getenv("RUN_NSPAWN_BRIDGE_ADDRESSES", default="1") != "0",
     )
 
 

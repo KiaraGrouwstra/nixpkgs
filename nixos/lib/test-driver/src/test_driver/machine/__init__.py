@@ -1966,6 +1966,7 @@ class NspawnMachine(SharedKernelMachine):
         callbacks: list[Callable] | None = None,
         keep_machine_state: bool = False,
         vnc: NspawnVncConfiguration | None = None,
+        bridge_addresses: bool = True,
     ):
         # TODO: don't compute `name` from `start_command` path, instead thread it down explicitly.
         # See analogous TODO in `QemuStartCommand::machine_name`.
@@ -1979,6 +1980,7 @@ class NspawnMachine(SharedKernelMachine):
         )
 
         self.start_command = start_command
+        self.bridge_addresses = bridge_addresses
         self.vnc_configuration = vnc
         self.vnc = None
         self.process = None
@@ -2247,6 +2249,7 @@ class NspawnMachine(SharedKernelMachine):
             env={
                 "RUN_NSPAWN_ROOT_DIR": str(self.state_dir),
                 "RUN_NSPAWN_SHARED_DIR": str(self.shared_dir),
+                "RUN_NSPAWN_BRIDGE_ADDRESSES": "1" if self.bridge_addresses else "0",
                 "NOTIFY_SOCKET": self.machine_sock_path.as_posix(),
             },
             stdin=subprocess.PIPE,
