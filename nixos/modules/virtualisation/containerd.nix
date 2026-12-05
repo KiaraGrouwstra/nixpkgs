@@ -16,7 +16,7 @@ let
   containerdConfigChecked =
     pkgs.runCommand "containerd-config-checked.toml"
       {
-        nativeBuildInputs = [ pkgs.containerd ];
+        nativeBuildInputs = [ cfg.package ];
       }
       ''
         containerd -c ${configFile} config dump >/dev/null
@@ -29,6 +29,8 @@ in
 
   options.virtualisation.containerd = with lib.types; {
     enable = lib.mkEnableOption "containerd container runtime";
+
+    package = lib.mkPackageOption pkgs "containerd" { };
 
     configFile = lib.mkOption {
       default = null;
@@ -70,7 +72,7 @@ in
       };
     };
 
-    environment.systemPackages = [ pkgs.containerd ];
+    environment.systemPackages = [ cfg.package ];
 
     systemd.services.containerd = {
       description = "containerd - container runtime";
@@ -83,13 +85,13 @@ in
       path =
         with pkgs;
         [
-          containerd
+          cfg.package
           runc
           iptables
         ]
         ++ lib.optional config.boot.zfs.enabled config.boot.zfs.package;
       serviceConfig = {
-        ExecStart = "${pkgs.containerd}/bin/containerd ${
+        ExecStart = "${cfg.package}/bin/containerd ${
           lib.concatStringsSep " " (lib.cli.toCommandLineGNU { } cfg.args)
         }";
         Delegate = "yes";
