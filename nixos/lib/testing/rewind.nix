@@ -143,7 +143,10 @@ in
           epoch = mkOption {
             type = types.int;
             default = 1790985600;
-            description = "The wall clock of the VM at boot, in seconds since the Unix epoch.";
+            description = ''
+              The wall clock of the VM at boot, in seconds since the Unix epoch.
+              A certificate that a derivation makes is valid from the time of the build. If this time is after the epoch, the certificate is not valid yet in the VM. Then set a later epoch, see [Running tests in Rewind VM](#ssec-nixos-test-rewind).
+            '';
           };
           clock = mkOption {
             type = types.enum [
