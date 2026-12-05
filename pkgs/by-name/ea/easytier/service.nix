@@ -188,15 +188,10 @@ in
       ];
       restartTriggers = [ cfg.configFile ];
       serviceConfig = {
-        Type = "simple";
         Restart = "on-failure";
         StateDirectory = "easytier/easytier-${instanceName}";
-        StateDirectoryMode = "0700";
         WorkingDirectory = "%S/easytier/easytier-${instanceName}";
         EnvironmentFile = cfg.environmentFiles;
-
-        # Hardening
-        DynamicUser = true;
       };
     };
   };
