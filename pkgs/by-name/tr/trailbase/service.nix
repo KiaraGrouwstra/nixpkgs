@@ -83,11 +83,8 @@ in
       wants = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
-        Type = "simple";
         Restart = "on-failure";
-        DynamicUser = true;
         StateDirectory = "trailbase";
-        StateDirectoryMode = "0700";
         WorkingDirectory = "%S/trailbase";
       };
     };
