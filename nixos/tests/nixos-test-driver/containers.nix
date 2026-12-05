@@ -34,12 +34,16 @@
         2
       ];
     };
+    # systemd-nspawn does not accept `_` in a machine name.
+    c_3 = { };
   };
 
   testScript = /* python */ ''
     c1.start()
     c2.start()
     c12.start()
+    c_3.start()
+    c_3.succeed("true")
 
     c1.succeed("echo hello > /hello.txt")
     c1.copy_from_machine("/hello.txt")
