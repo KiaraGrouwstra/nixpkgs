@@ -50,7 +50,18 @@ let
   # it. A container has no `eth0`. A test can also set the QEMU options of
   # the node.
   containerFromNode =
-    { config, pkgs, ... }:
+    {
+      config,
+      options,
+      pkgs,
+      ...
+    }:
+    let
+      # As for the machine, see `qemuUsesDHCP` in `nodes.nix`.
+      qemuUsesDHCP =
+        config.networking.useDHCP
+        || options.networking.useDHCP.highestPrio >= (lib.mkDefault null).priority;
+    in
     {
       imports = [ ../../modules/testing/rewind-qemu-compat.nix ];
       networking.useHostResolvConf = lib.mkOverride 999 false;
@@ -66,6 +77,10 @@ let
         "--capability=CAP_SYS_TIME,CAP_BPF,CAP_IPC_LOCK"
       ];
       services.openssh.startWhenNeeded = lib.mkOverride 999 false;
+      # In QEMU with DHCP, `dhcpcd` sets each interface up, also when the
+      # interface has no static address. The container has no DHCP, thus
+      # this service sets the interfaces up, and the kernel adds the IPv6
+      # link-local and SLAAC addresses.
       systemd.services.rewind-eth0 = lib.mkIf (!config.networking.usePredictableInterfaceNames) {
         description = "Add the eth0 of a QEMU node";
         wantedBy = [ "sysinit.target" ];
@@ -82,6 +97,11 @@ let
         script = ''
           ip link add eth0 address 52:54:00:12:34:56 type dummy
           ip link set eth0 up
+          ${lib.optionalString qemuUsesDHCP (
+            lib.concatMapStrings (i: "ip link set ${lib.escapeShellArg i.name} up\n") (
+              lib.attrValues config.virtualisation.allInterfaces
+            )
+          )}
         '';
       };
     };
