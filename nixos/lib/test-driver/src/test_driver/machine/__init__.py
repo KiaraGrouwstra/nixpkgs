@@ -8,6 +8,7 @@ import re
 import selectors
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -2292,6 +2293,25 @@ class NspawnMachine(SharedKernelMachine):
         if self.process is None:
             return
         self.systemctl("poweroff")
+        self.wait_for_shutdown()
+
+    def crash(self) -> None:
+        """
+        Simulate a sudden power failure: stop PID 1 of the container with
+        `SIGKILL`. The kernel then stops all processes of the container.
+
+        Unlike in QEMU, data that is not on the disk yet stays in the page
+        cache of the shared kernel, and is not lost.
+        """
+        if self.process is None:
+            return
+
+        self.log("forced crash")
+        with self._notify_lock:
+            leader_pid = self._notify_leader_pid
+        if leader_pid is None:
+            leader_pid = self.get_systemd_process
+        os.kill(leader_pid, signal.SIGKILL)
         self.wait_for_shutdown()
 
     def wait_for_shutdown(self, timeout: dt.timedelta | None = None) -> None:
