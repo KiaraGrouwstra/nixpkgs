@@ -246,6 +246,10 @@ let
         # With DHCP, the machine gets an address and default routes from the
         # user-mode network of QEMU. The dummy device gets the same address and
         # routes, because some tests need a default route.
+        # In QEMU with DHCP, `dhcpcd` sets each interface up, also when the
+        # interface has no static address. Here the machine has no DHCP,
+        # thus this service sets the interfaces up, and the kernel adds the
+        # IPv6 link-local and SLAAC addresses.
         # In QEMU, the network devices exist when the kernel starts. Thus
         # this service runs before `sysinit.target`, and the interfaces
         # exist before services such as `odhcpd` start.
@@ -293,6 +297,7 @@ let
             ++ lib.imap1 (n: i: ''
               ip link add ${lib.escapeShellArg i.name} address ${qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber} type veth peer name rewind-veth${toString n}
               ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
+              ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
             '') interfaces
           );
         };
