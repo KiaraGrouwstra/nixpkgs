@@ -381,7 +381,8 @@ in
       default =
         let
           kinds = {
-            inherit (config) nodes containers rewindvms;
+            nodes = config.qemuNodes;
+            inherit (config) containers rewindvms;
           };
           kindsOf = name: lib.attrNames (lib.filterAttrs (_: machines: machines ? ${name}) kinds);
           overlaps = lib.filter (name: lib.length (kindsOf name) > 1) (
@@ -390,7 +391,7 @@ in
         in
         lib.throwIfNot (overlaps == [ ])
           "The following names are used in more than one of `nodes`, `containers` and `rewindvms`: ${lib.concatStringsSep ", " (lib.unique overlaps)}"
-          (config.nodes // config.containers // config.rewindvms);
+          (config.qemuNodes // config.containers // config.rewindvms);
     };
 
     defaults = mkOption {
@@ -467,6 +468,18 @@ in
       '';
     };
 
+    qemuNodes = mkOption {
+      type = types.lazyAttrsOf types.raw;
+      default = config.nodes;
+      defaultText = lib.literalExpression "nodes";
+      internal = true;
+      description = ''
+        The machines of [{option}`nodes`](#test-opt-nodes) that run as QEMU VMs.
+        [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes) sets this to `{ }`.
+        The test reads its QEMU VMs from this option and not from `nodes`, because a test cannot remove the definitions of `nodes`.
+      '';
+    };
+
     nodesCompat = mkOption {
       internal = true;
       description = ''
@@ -480,6 +493,8 @@ in
   config = {
     _module.args.containers = config.containers;
     _module.args.nodes = config.nodesCompat;
+    # A name in `nodes` gives the machine that it is now, also when
+    # `rewind.fromNodes` moved it to `rewindvms` or `containers`.
     nodesCompat = mapAttrs (
       name: config:
       config
@@ -489,7 +504,7 @@ in
             "Module argument `nodes.${name}.config` is deprecated. Use `nodes.${name}` instead."
             config;
       }
-    ) (config.nodes // config.rewindvms);
+    ) (builtins.intersectAttrs config.nodes config.allMachines // config.rewindvms);
 
     passthru.nodes = config.nodesCompat;
     passthru.containers = config.containers;

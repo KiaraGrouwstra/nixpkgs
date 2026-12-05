@@ -141,20 +141,20 @@ in
 
     warnings =
       lib.optional (cfg.qemu.options != [ ])
-        "A machine in `rewindvms` has no QEMU, thus `virtualisation.qemu.options` has no effect. The system starts without these options: ${lib.concatStringsSep " " cfg.qemu.options}"
+        "A machine in Rewind VM has no QEMU, thus `virtualisation.qemu.options` has no effect. The system starts without these options: ${lib.concatStringsSep " " cfg.qemu.options}"
       ++
         lib.optional (setPaths != [ ])
-          "A machine in `rewindvms` has no QEMU, thus these options have no effect: ${
+          "A machine in Rewind VM has no QEMU, thus these options have no effect: ${
             lib.concatMapStringsSep ", " showPath setPaths
           }. A test that needs them can fail."
       ++
         lib.optional (cfg.fileSystems != { })
-          "A machine in `rewindvms` has no block devices, thus `virtualisation.fileSystems` has no effect. The system starts without these file systems: ${lib.concatStringsSep ", " (lib.attrNames cfg.fileSystems)}"
+          "A machine in Rewind VM has no block devices, thus `virtualisation.fileSystems` has no effect. The system starts without these file systems: ${lib.concatStringsSep ", " (lib.attrNames cfg.fileSystems)}"
       ++
         lib.optional (cfg.credentials != { })
-          "A machine in `rewindvms` does not get the credentials in `virtualisation.credentials`: ${lib.concatStringsSep ", " (lib.attrNames cfg.credentials)}"
+          "A machine in Rewind VM does not get the credentials in `virtualisation.credentials`: ${lib.concatStringsSep ", " (lib.attrNames cfg.credentials)}"
       ++ lib.optional (
         options.virtualisation.diskSize.highestPrio < 1500
-      ) "A machine in `rewindvms` has no disk, thus `virtualisation.diskSize` has no effect.";
+      ) "A machine in Rewind VM has no disk, thus `virtualisation.diskSize` has no effect.";
   };
 }
