@@ -23,6 +23,12 @@ let
   # systemd-nspawn accepts only a valid host name as machine name, and a
   # host name cannot contain `_`. A test node name can contain it.
   machineName = lib.replaceStrings [ "_" ] [ "-" ] config.system.name;
+
+  # The container gets the store of the host, but not its database. The
+  # run script gives the registration of the system closure to the
+  # container. A reference from the system to it would make a cycle.
+  regInfo = pkgs.closureInfo { rootPaths = [ config.system.build.toplevel ]; };
+  regInfoPath = "/run/nix-path-registration";
 in
 {
   imports = [
@@ -126,6 +132,33 @@ in
     ]
     ++ lib.mapAttrsToList (name: cred: "--load-credential=${name}:${cred.source}") cfg.credentials;
 
+    # Like `register-nix-paths` of `qemu-vm.nix`.
+    systemd.services.register-nix-paths = lib.mkIf config.nix.enable {
+      unitConfig = {
+        DefaultDependencies = false;
+        ConditionPathExists = regInfoPath;
+      };
+      wantedBy = [ "sysinit.target" ];
+      before = [
+        "sysinit.target"
+        "shutdown.target"
+        "nix-daemon.socket"
+        "nix-daemon.service"
+      ];
+      after = [ "local-fs.target" ];
+      conflicts = [ "shutdown.target" ];
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = lib.mkIf (config.nix.daemonUser != "root") config.nix.daemonUser;
+        Group = lib.mkIf (config.nix.daemonGroup != "root") config.nix.daemonGroup;
+      };
+      script = ''
+        ${lib.getExe' config.nix.package.out "nix-store"} --load-db < ${regInfoPath}
+      '';
+    };
+
     system.build.nspawn =
       let
         run-nspawn = pkgs.callPackage ./run-nspawn { };
@@ -142,7 +175,12 @@ in
         };
       in
       pkgs.writers.writeDashBin "run-${config.system.name}-nspawn" ''
-        exec ${lib.getExe run-nspawn} ${commandLineOptions} ${lib.escapeShellArgs config.virtualisation.systemd-nspawn.options} "$@"
+        exec ${lib.getExe run-nspawn} ${commandLineOptions} ${
+          lib.escapeShellArgs (
+            config.virtualisation.systemd-nspawn.options
+            ++ lib.optional config.nix.enable "--bind-ro=${regInfo}/registration:${regInfoPath}"
+          )
+        } "$@"
       '';
   };
 }
