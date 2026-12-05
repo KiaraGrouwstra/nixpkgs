@@ -185,7 +185,6 @@ in
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         Restart = "on-failure";
-        DynamicUser = true;
       };
     };
   };
