@@ -273,6 +273,7 @@ import ./make-test-python.nix (
         pleroma.systemctl("restart pleroma-migrations.service")
         pleroma.systemctl("restart pleroma.service")
         pleroma.wait_for_unit("pleroma.service")
+        pleroma.succeed("grep -qxE '[0-9a-f]{32}' /var/lib/pleroma/.cookie")
         pleroma.succeed("provision-user")
         client.succeed("send-toot")
       '';
