@@ -1867,6 +1867,60 @@ class SharedKernelMachine(BaseMachine):
         # writeback of all disks of the host.
         return False
 
+    # The machine has no serial console. The test instrumentation sends the
+    # journal to the console of a QEMU machine, thus the journal of the
+    # current boot stands in for the console output.
+
+    _console_cursor: str | None = None
+
+    def _read_journal(self, after_cursor: str | None) -> tuple[str, str | None]:
+        """
+        Return the journal messages of the current boot after the cursor,
+        and the cursor of the last message.
+        """
+        args: list[str] = ["journalctl", "-b", "--no-pager", "-o", "cat"]
+        if after_cursor is not None:
+            args += ["--after-cursor", after_cursor]
+        args.append("--show-cursor")
+        _, out = self.execute(make_command(args))
+        cursor = after_cursor
+        lines = out.splitlines()
+        if lines and lines[-1].startswith("-- cursor: "):
+            cursor = lines.pop().removeprefix("-- cursor: ")
+        return ("".join(line + "\n" for line in lines), cursor)
+
+    def wait_for_console_text(
+        self, regex: str, timeout: Duration | None = None
+    ) -> None:
+        """
+        Wait until the supplied regular expressions match the console output.
+        The machine has no serial console: the journal of the current boot
+        stands in for it. Output that one call has read is not read again by
+        the next call.
+        """
+        _warn_if_numeric_duration(timeout, "wait_for_console_text")
+        console = io.StringIO()
+
+        def console_matches(_last_try: bool) -> bool:
+            text, self._console_cursor = self._read_journal(self._console_cursor)
+            console.write(text)
+            return re.search(regex, console.getvalue()) is not None
+
+        with self.nested(f"waiting for {regex} to appear on console"):
+            if timeout is not None:
+                retry(console_matches, as_timedelta(timeout))
+            else:
+                while not console_matches(False):
+                    time.sleep(1)
+
+    def get_console_log(self) -> str:
+        """
+        Get the console output of the machine since boot. The machine has no
+        serial console: this is the journal of the current boot.
+        """
+        text, _ = self._read_journal(None)
+        return text
+
 
 class NspawnMachine(SharedKernelMachine):
     """
