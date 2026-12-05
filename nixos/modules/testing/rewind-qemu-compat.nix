@@ -80,6 +80,17 @@ let
     && lib.getAttrFromPath path cfg != lib.getAttrFromPath path noEffect
   ) (lib.collect lib.isList (mapLeaves (path: _: path)));
   showPath = path: "`virtualisation.${lib.concatStringsSep "." path}`";
+
+  # The kernel of Rewind VM has these file systems, and they need no
+  # block device.
+  networkFsTypes = [
+    "cifs"
+    "nfs"
+    "nfs4"
+  ];
+  isNetworkFs = fs: lib.elem fs.fsType networkFsTypes;
+  networkFileSystems = lib.filterAttrs (_: isNetworkFs) cfg.fileSystems;
+  otherFileSystems = lib.filterAttrs (_: fs: !isNetworkFs fs) cfg.fileSystems;
 in
 {
   imports = [
@@ -132,12 +143,17 @@ in
           inherit (options.fileSystems) type;
           default = { };
           visible = false;
-          description = "Has no effect, because Rewind VM has no block devices. A value gives a warning.";
+          description = ''
+            File systems to mount.
+            Rewind VM has no block devices, thus only network file systems (${lib.concatStringsSep ", " networkFsTypes}) are mounted.
+            Another file system gives a warning.
+          '';
         };
       };
 
   config = {
     system.extraDependencies = cfg.additionalPaths;
+    fileSystems = networkFileSystems;
 
     warnings =
       lib.optional (cfg.qemu.options != [ ])
@@ -148,8 +164,8 @@ in
             lib.concatMapStringsSep ", " showPath setPaths
           }. A test that needs them can fail."
       ++
-        lib.optional (cfg.fileSystems != { })
-          "A machine in Rewind VM has no block devices, thus `virtualisation.fileSystems` has no effect. The system starts without these file systems: ${lib.concatStringsSep ", " (lib.attrNames cfg.fileSystems)}"
+        lib.optional (otherFileSystems != { })
+          "A machine in Rewind VM has no block devices, thus it mounts only the network file systems of `virtualisation.fileSystems`. The system starts without these file systems: ${lib.concatStringsSep ", " (lib.attrNames otherFileSystems)}"
       ++
         lib.optional (cfg.credentials != { })
           "A machine in Rewind VM does not get the credentials in `virtualisation.credentials`: ${lib.concatStringsSep ", " (lib.attrNames cfg.credentials)}"
