@@ -132,6 +132,12 @@ in
     ]
     ++ lib.mapAttrsToList (name: cred: "--load-credential=${name}:${cred.source}") cfg.credentials;
 
+    # Nix as root changes the owner of `/nix/store` to the build users
+    # group. In the Nix build sandbox, `/nix/store` is owned by a user that
+    # is not mapped, and this change fails. With no build users group, Nix
+    # does not change the owner, and builds run as root.
+    nix.settings.build-users-group = lib.mkDefault "";
+
     # Like `register-nix-paths` of `qemu-vm.nix`.
     systemd.services.register-nix-paths = lib.mkIf config.nix.enable {
       unitConfig = {
