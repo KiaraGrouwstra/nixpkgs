@@ -9,6 +9,8 @@
       {
         boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = true;
         environment.systemPackages = [ pkgs.jq ];
+        # Scripted networking sets `defaultGateway6` only on an interface in `networking.interfaces`.
+        networking.interfaces.eth0 = { };
         networking.defaultGateway6 = {
           address = "fe80::1";
           interface = "eth0";

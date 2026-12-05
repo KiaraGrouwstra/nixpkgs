@@ -55,11 +55,16 @@ in
           3
         ];
         boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = true;
-        networking.interfaces = noAddrs [
-          "eth1"
-          "eth2"
-          "eth3"
-        ];
+        # Scripted networking sets `defaultGateway6` only on an interface in `networking.interfaces`.
+        networking.interfaces =
+          noAddrs [
+            "eth1"
+            "eth2"
+            "eth3"
+          ]
+          // {
+            eth0 = { };
+          };
         networking.bridges.br1.interfaces = [ "eth3" ];
         networking.defaultGateway6 = {
           address = "fe80::1";

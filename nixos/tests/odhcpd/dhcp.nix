@@ -37,6 +37,8 @@ in
           prefixLength = 56;
         }
       ];
+      # Scripted networking sets `defaultGateway6` only on an interface in `networking.interfaces`.
+      networking.interfaces.eth0 = { };
       networking.defaultGateway6 = {
         address = "fe80::1";
         interface = "eth0";
