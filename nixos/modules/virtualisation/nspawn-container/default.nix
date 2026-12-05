@@ -19,6 +19,10 @@
 let
   inherit (lib) types;
   cfg = config.virtualisation;
+
+  # systemd-nspawn accepts only a valid host name as machine name, and a
+  # host name cannot contain `_`. A test node name can contain it.
+  machineName = lib.replaceStrings [ "_" ] [ "-" ] config.system.name;
 in
 {
   imports = [
@@ -97,7 +101,7 @@ in
 
     virtualisation.systemd-nspawn.options = [
       "--private-network"
-      "--machine=${config.system.name}"
+      "--machine=${machineName}"
       "--bind-ro=/nix/store:/nix/store"
 
       # systemd-nspawn does some cleverness to mount a procfs and sysfs in an
