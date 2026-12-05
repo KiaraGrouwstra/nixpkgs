@@ -24,6 +24,7 @@
   containers = {
     c1 = {
       virtualisation.vlans = [ 1 ];
+      nix.enable = true;
     };
     c2 = {
       virtualisation.vlans = [ 2 ];
@@ -43,6 +44,9 @@
 
     c1.succeed("echo hello > /hello.txt")
     c1.copy_from_machine("/hello.txt")
+
+    # The Nix database of the container has the paths of its system.
+    c1.succeed("nix-store --verify-path /run/current-system")
 
     c1.systemctl("start network-online.target")
     c2.systemctl("start network-online.target")
