@@ -54,10 +54,17 @@ let
     {
       imports = [ ../../modules/testing/rewind-qemu-compat.nix ];
       networking.useHostResolvConf = lib.mkOverride 999 false;
-      # A QEMU node can set its clock, for example with an NTP daemon.
-      # systemd-nspawn removes `CAP_SYS_TIME`. The container shares the
-      # clock of the VM, and the VM is only for the test.
-      virtualisation.systemd-nspawn.options = [ "--capability=CAP_SYS_TIME" ];
+      # systemd-nspawn removes some capabilities that a QEMU node has. The
+      # container shares the kernel of the VM, and the VM is only for the
+      # test, thus give them back:
+      # - `CAP_SYS_TIME`: a node can set its clock, for example with an NTP
+      #   daemon.
+      # - `CAP_BPF` and `CAP_IPC_LOCK`: a node can load BPF programs, for
+      #   example for XDP. The seccomp filter of systemd-nspawn permits
+      #   `bpf` only with `CAP_BPF`.
+      virtualisation.systemd-nspawn.options = [
+        "--capability=CAP_SYS_TIME,CAP_BPF,CAP_IPC_LOCK"
+      ];
       services.openssh.startWhenNeeded = lib.mkOverride 999 false;
       systemd.services.rewind-eth0 = lib.mkIf (!config.networking.usePredictableInterfaceNames) {
         description = "Add the eth0 of a QEMU node";
