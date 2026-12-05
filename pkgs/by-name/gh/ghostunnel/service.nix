@@ -245,8 +245,6 @@ in
         wants = [ "network.target" ];
         wantedBy = [ "multi-user.target" ];
         serviceConfig = {
-          Restart = "always";
-          DynamicUser = true;
           LoadCredential =
             optional (cfg.keystore != null) "keystore:${cfg.keystore}"
             ++ optional (cfg.cert != null) "cert:${cfg.cert}"
