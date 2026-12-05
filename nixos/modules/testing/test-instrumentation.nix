@@ -112,13 +112,13 @@ in
           containers (we use `nsenter` instead).
         '';
       }
-      {
-        assertion = config.boot.isContainer -> !cfg.initrdBackdoor;
-        message = ''
-          `testing.initrdBackdoor` does not work with containers as there is no initrd.
-        '';
-      }
     ];
+
+    # A test sets this option for a QEMU node. Thus a container that runs
+    # this test gives a warning and not an error.
+    warnings = lib.optional (config.boot.isContainer && cfg.initrdBackdoor) ''
+      `testing.initrdBackdoor` has no effect in a container, because a container has no initrd. The system starts without stage 1, thus `machine.switch_root()` does not work.
+    '';
 
     systemd.services.backdoor = lib.mkIf cfg.backdoor (
       lib.mkMerge [
