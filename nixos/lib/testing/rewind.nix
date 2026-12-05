@@ -251,6 +251,10 @@ in
       # Rewind VM cannot boot a system in that sandbox.
       requiredFeatures.uid-range = lib.mkDefault false;
 
+      # The containers run in the VM, not in the build sandbox, thus PAM works.
+      # Higher priority than the `mkDefault` of the containers, lower than a definition in the test.
+      containerDefaults.services.openssh.settings.UsePAM = lib.mkOverride 900 true;
+
       rawTestDerivation = lib.mkForce (
         lib.overrideDerivation
           (cfg.package.lib.inRewind cfg.vm (
