@@ -141,7 +141,7 @@ in
                   if [ ! -f /var/lib/pleroma/.cookie ]
                   then
                     echo "Creating cookie file"
-                    dd if=/dev/urandom bs=1 count=16 | hexdump -e '16/1 "%02x"' > /var/lib/pleroma/.cookie
+                    ${lib.getExe' pkgs.util-linux "hexdump"} -n 16 -e '16/1 "%02x"' /dev/urandom > /var/lib/pleroma/.cookie
                   fi
                   ${cfg.package}/bin/pleroma_ctl migrate
                 '';
