@@ -12,6 +12,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -2611,6 +2612,47 @@ class RewindPeerMachine(BaseMachine):
 
     def ssh_backdoor_command(self) -> str:
         raise MachineError(f"{self.name}: a Rewind VM peer has no SSH backdoor")
+
+    # A peer has no directory that it shares with the driver. Thus the copy
+    # functions send a tar archive over the root shell, encoded with base64.
+    # `bash -c` gets each command as one argument, and the kernel limits an
+    # argument to 128 KiB. Thus the driver sends the archive in parts.
+    _copy_part_size = 64 * 1024
+
+    def copy_from_host(self, source: str, target: str) -> None:
+        host_src = Path(source)
+        vm_target = Path(target)
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            tar.add(host_src, arcname=host_src.name)
+        encoded = base64.b64encode(archive.getvalue()).decode()
+        tmp = self.succeed("mktemp -d").strip()
+        b64 = shlex.quote(f"{tmp}/archive.b64")
+        self.succeed(f": > {b64}")
+        for i in range(0, len(encoded), self._copy_part_size):
+            part = encoded[i : i + self._copy_part_size]
+            self.succeed(f"echo -n {part} >> {b64}")
+        # As in `BaseMachine.copy_from_host`: the access rights come from the
+        # host file, and the owner is root.
+        self.succeed(
+            f"base64 -d {b64} | tar -x --no-same-owner -C {shlex.quote(tmp)}",
+            make_command(["mkdir", "-p", vm_target.parent]),
+            make_command(["cp", "-r", f"{tmp}/{host_src.name}", vm_target]),
+            make_command(["rm", "-rf", tmp]),
+        )
+
+    def copy_from_machine(self, source: str, target_dir: str = "") -> None:
+        vm_src = Path(source)
+        encoded = self.succeed(
+            make_command(["tar", "-c", "-C", vm_src.parent, vm_src.name])
+            + " | base64 -w 0"
+        )
+        abs_target_dir = self.out_dir / target_dir
+        abs_target_dir.mkdir(exist_ok=True, parents=True)
+        with tarfile.open(
+            fileobj=io.BytesIO(base64.b64decode(encoded)), mode="r"
+        ) as tar:
+            tar.extractall(abs_target_dir, filter="tar")
 
     def release(self) -> None:
         if self.shell is not None:
