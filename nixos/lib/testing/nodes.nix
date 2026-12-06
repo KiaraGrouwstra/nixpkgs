@@ -230,9 +230,11 @@ let
           || options.networking.useDHCP.highestPrio >= (lib.mkDefault null).priority;
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
         vlans = lib.unique (map (i: i.vlan) interfaces);
+        inherit (config.virtualisation.rewind) role;
+        mac = i: lib.toLower (qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber);
       in
       {
-        # The VM has no network device. Each interface of the test is one
+        # With `role = "only"`, the VM has no network device. Each interface of the test is one
         # end of a veth pair, and the other end is in the bridge `rewind-br<vlan>`,
         # where the containers of the test connect to the same VLAN.
         # Each interface has the MAC address that QEMU gives to it.
@@ -257,11 +259,13 @@ let
         # the firewall of the machine must not filter the frames that go
         # through them. If it does, the reverse path filter drops the
         # packets that the machine sends to a container.
-        boot.kernel.sysctl = lib.genAttrs [
-          "net.bridge.bridge-nf-call-arptables"
-          "net.bridge.bridge-nf-call-iptables"
-          "net.bridge.bridge-nf-call-ip6tables"
-        ] (_: lib.mkDefault 0);
+        boot.kernel.sysctl = lib.mkIf (role == "only") (
+          lib.genAttrs [
+            "net.bridge.bridge-nf-call-arptables"
+            "net.bridge.bridge-nf-call-iptables"
+            "net.bridge.bridge-nf-call-ip6tables"
+          ] (_: lib.mkDefault 0)
+        );
         systemd.services.rewind-vlans = {
           description = "Connect the interfaces of the test to their VLANs";
           wantedBy = [ "sysinit.target" ];
@@ -276,7 +280,32 @@ let
           };
           path = [ pkgs.iproute2 ];
           script = lib.concatLines (
-            lib.optional (!config.networking.usePredictableInterfaceNames) ''
+            # With the role `"driver"` or `"peer"`, the VM has a network
+            # device for each interface, with the MAC address that QEMU gives to it. The
+            # kernel names the devices `eth0`, `eth1` and so on, thus a
+            # device can have the name of another interface of the test,
+            # or the name of the dummy `eth0`. The script first gives each
+            # device a temporary name, then the name of its interface.
+            lib.optionals (role != "only") (
+              lib.imap1 (n: i: ''
+                dev=
+                for f in /sys/class/net/*/address; do
+                  if [ "$(cat "$f")" = ${mac i} ]; then
+                    dev=$(basename "$(dirname "$f")")
+                  fi
+                done
+                if [ -z "$dev" ]; then
+                  echo "No network device has the MAC address ${mac i} of ${i.name}" >&2
+                  exit 1
+                fi
+                ip link set "$dev" name rewind-nic${toString n}
+              '') interfaces
+              ++ lib.imap1 (n: i: ''
+                ip link set rewind-nic${toString n} name ${lib.escapeShellArg i.name}
+                ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
+              '') interfaces
+            )
+            ++ lib.optional (!config.networking.usePredictableInterfaceNames) ''
               ip link add eth0 address 52:54:00:12:34:56 type dummy
               ip link set eth0 up
               ${lib.optionalString qemuUsesDHCP ''
@@ -287,19 +316,106 @@ let
                 ip -6 route add default via fe80::2 dev eth0
               ''}
             ''
-            ++ map (vlan: ''
-              # A container that starts before this service creates the
-              # bridge. The bridge has no addresses, see `bridge_addresses`
-              # in the test driver.
-              ip link add rewind-br${toString vlan} type bridge || true
-              ip link set rewind-br${toString vlan} up
-            '') vlans
-            ++ lib.imap1 (n: i: ''
-              ip link add ${lib.escapeShellArg i.name} address ${qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber} type veth peer name rewind-veth${toString n}
-              ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
-              ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
-            '') interfaces
+            ++ lib.optionals (role == "only") (
+              map (vlan: ''
+                # A container that starts before this service creates the
+                # bridge. The bridge has no addresses, see `bridge_addresses`
+                # in the test driver.
+                ip link add rewind-br${toString vlan} type bridge || true
+                ip link set rewind-br${toString vlan} up
+              '') vlans
+              ++ lib.imap1 (n: i: ''
+                ip link add ${lib.escapeShellArg i.name} address ${qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber} type veth peer name rewind-veth${toString n}
+                ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
+                ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
+              '') interfaces
+            )
           );
+        };
+      }
+    )
+    (
+      {
+        config,
+        pkgs,
+        name,
+        ...
+      }:
+      let
+        cfg = config.virtualisation.rewind;
+        testRewind = testModuleArgs.config.rewind;
+      in
+      {
+        options.virtualisation.rewind = {
+          role = lib.mkOption {
+            type = lib.types.enum [
+              "only"
+              "driver"
+              "peer"
+            ];
+            default =
+              if testRewind.nodesAs != "vms" then
+                "only"
+              else if name == testRewind.driverNode then
+                "driver"
+              else
+                "peer";
+            defaultText = lib.literalMD "from [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs)";
+            internal = true;
+            description = ''
+              The role of the machine in Rewind VM, from the settings of the test:
+              - `"only"`: the VM runs only this machine and the driver. Each interface is a veth on a bridge in the VM.
+              - `"driver"`: the VM of this machine runs the driver, and other VMs run the other machines. Each interface is a network device of the VM.
+              - `"peer"`: as `"driver"`, but the driver runs in another VM, and sends commands through a TCP connection to {option}`virtualisation.rewind.backdoorPort`.
+            '';
+          };
+          backdoorPort = lib.mkOption {
+            type = lib.types.port;
+            default = 9997;
+            internal = true;
+            description = ''
+              The TCP port of the root shell that the driver connects to, when {option}`virtualisation.rewind.role` is `"peer"`.
+              The firewall of the machine accepts connections to this port.
+            '';
+          };
+        };
+
+        # A peer has no `/dev/hvc0`: the backdoor is a root shell on a TCP
+        # port. The protocol is the protocol of the backdoor of a QEMU node,
+        # see `test-instrumentation.nix`. Each connection gets a new shell.
+        config = lib.mkIf (cfg.role == "peer") {
+          networking.firewall.allowedTCPPorts = [ cfg.backdoorPort ];
+          systemd.sockets.rewind-backdoor = {
+            description = "Root shell of the test driver";
+            wantedBy = [ "sockets.target" ];
+            listenStreams = [ (toString cfg.backdoorPort) ];
+            socketConfig.Accept = true;
+          };
+          systemd.services."rewind-backdoor@" = {
+            description = "Root shell of the test driver";
+            serviceConfig = {
+              StandardInput = "socket";
+              StandardOutput = "socket";
+              StandardError = "journal";
+              KillSignal = "SIGHUP";
+            };
+            script = ''
+              export USER=root
+              export HOME=/root
+              if [[ -e /etc/profile ]]; then
+                set +o nounset
+                # shellcheck disable=SC1091
+                source /etc/profile
+                set -o nounset
+              fi
+              # A command must not start a pager.
+              export PAGER=
+              cd /tmp
+              # The driver waits for this line, see `RewindPeerMachine`.
+              echo "Spawning backdoor root shell..."
+              PS1="" exec ${pkgs.bashNonInteractive}/bin/bash --norc
+            '';
+          };
         };
       }
     )
