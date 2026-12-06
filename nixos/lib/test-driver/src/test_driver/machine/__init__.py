@@ -2493,6 +2493,139 @@ class BootedMachine(SharedKernelMachine):
         self.log("a booted machine cannot shut down")
 
 
+class RewindPeerMachine(BaseMachine):
+    """
+    A handle to a machine in another VM of the same Rewind VM run. The
+    driver runs in the VM of the first machine. It sends the commands to a
+    root shell on a TCP port of the other machine, with the protocol of the
+    backdoor of a QEMU machine. The machine cannot start or stop: it is up
+    while the driver runs.
+    """
+
+    def __init__(
+        self,
+        out_dir: Path,
+        name: str,
+        address: str,
+        port: int,
+        tmp_dir: Path,
+        logger: AbstractLogger,
+        callbacks: list[Callable] | None = None,
+    ):
+        super().__init__(
+            out_dir=out_dir,
+            name=name,
+            tmp_dir=tmp_dir,
+            logger=logger,
+            callbacks=callbacks,
+            keep_machine_state=False,
+        )
+        self.address = address
+        self.port = port
+        self.shell: socket.socket | None = None
+        self.connected = False
+
+    # The shell protocol is the protocol of a QEMU machine.
+    _shell_command = staticmethod(QemuMachine._shell_command)
+    _next_newline_closed_block_from_shell = (
+        QemuMachine._next_newline_closed_block_from_shell
+    )
+
+    def start(self) -> None:
+        self.connect()
+
+    def connect(self) -> None:
+        """Wait until the root shell of the machine accepts commands."""
+        if self.connected:
+            return
+        with self.nested(f"connecting to {self.address}:{self.port}"):
+            tic = time.monotonic()
+            deadline = tic + 300
+            while True:
+                try:
+                    shell = socket.create_connection(
+                        (self.address, self.port), timeout=10
+                    )
+                    break
+                except OSError as e:
+                    # The machine can still be starting.
+                    if time.monotonic() > deadline:
+                        raise MachineError(
+                            f"{self.name}: no root shell at {self.address}:{self.port}: {e}"
+                        ) from e
+                    time.sleep(0.5)
+            shell.settimeout(300)
+            received = b""
+            # NOTE: for this to work, nothing must be printed after this line!
+            while b"Spawning backdoor root shell..." not in received:
+                chunk = shell.recv(1024)
+                if len(chunk) == 0:
+                    shell.close()
+                    raise MachineError(f"{self.name}: the root shell disconnected")
+                received += chunk
+            # A command can run for a long time.
+            shell.settimeout(None)
+            self.shell = shell
+            self.connected = True
+            self.log(f"connected to the root shell ({time.monotonic() - tic:.2f} s)")
+
+    def is_up(self) -> bool:
+        return self.connected
+
+    def requires_sync(self) -> bool:
+        # The driver does not keep a disk of the machine after the test.
+        return False
+
+    def _execute(
+        self,
+        command: str,
+        check_return: bool = True,
+        check_output: bool = True,
+        timeout: dt.timedelta | None = dt.timedelta(minutes=15),
+    ) -> tuple[int, str]:
+        self.connect()
+
+        assert self.shell
+        self.shell.sendall(f"{self._shell_command(command, timeout)}\n".encode())
+
+        if not check_output:
+            return (-2, "")
+
+        output = base64.b64decode(self._next_newline_closed_block_from_shell())
+
+        if not check_return:
+            return (-1, output.decode())
+
+        self.shell.sendall(b"echo ${PIPESTATUS[0]}\n")
+        rc = int(self._next_newline_closed_block_from_shell().strip())
+
+        return (rc, output.decode(errors="replace"))
+
+    def send_key(
+        self,
+        key: str,
+        delay: Duration | None = dt.timedelta(milliseconds=10),
+        log: bool | None = True,
+    ) -> None:
+        raise MachineError(f"{self.name}: a Rewind VM peer has no keyboard")
+
+    def ssh_backdoor_command(self) -> str:
+        raise MachineError(f"{self.name}: a Rewind VM peer has no SSH backdoor")
+
+    def release(self) -> None:
+        if self.shell is not None:
+            self.shell.close()
+            self.shell = None
+        self.connected = False
+
+    def shutdown(self) -> None:
+        # The machine stops when the Rewind VM run stops.
+        self.log("a Rewind VM peer cannot shut down")
+
+    def wait_for_shutdown(self, timeout: dt.timedelta | None = None) -> None:
+        self.log("a Rewind VM peer cannot shut down")
+
+
 class MachineDeprecationWrapper:
     def __init__(self, msg: str, machine: BaseMachine):
         self.msg = msg

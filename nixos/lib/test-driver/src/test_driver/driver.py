@@ -29,6 +29,7 @@ from test_driver.machine import (
     MachineDeprecationWrapper,
     NspawnMachine,
     QemuMachine,
+    RewindPeerMachine,
     retry,
 )
 from test_driver.machine.nspawn_display import NspawnVncConfiguration
@@ -42,11 +43,19 @@ class NodeConfiguration(BaseModel):
     vnc: NspawnVncConfiguration | None = None
 
 
+class RewindPeerConfiguration(BaseModel):
+    name: str
+    address: str
+    port: int
+
+
 class DriverConfiguration(BaseModel):
     vms: dict[str, NodeConfiguration]
     containers: dict[str, NodeConfiguration]
     # The system that runs the driver, at most one.
     rewind: dict[str, NodeConfiguration] = {}
+    # The machines in the other VMs of the Rewind VM run.
+    rewind_peers: dict[str, RewindPeerConfiguration] = {}
     vlans: list[int]
     global_timeout: dt.timedelta
     enable_ssh_backdoor: bool
@@ -174,6 +183,7 @@ class Driver:
     machines_qemu: list[QemuMachine] = []
     machines_nspawn: list[NspawnMachine] = []
     machines_rewind: list[BootedMachine] = []
+    machines_rewind_peers: list[RewindPeerMachine] = []
     polling_conditions: list[PollingCondition]
     race_timer: threading.Timer
     keep_machine_state: bool
@@ -249,6 +259,19 @@ class Driver:
                 out_dir=self.out_dir,
             )
             for name, rewind_config in self.config.rewind.items()
+        ]
+
+        self.machines_rewind_peers = [
+            RewindPeerMachine(
+                name=name,
+                address=peer_config.address,
+                port=peer_config.port,
+                tmp_dir=tmp_dir,
+                logger=self.logger,
+                callbacks=[self.check_polling_conditions],
+                out_dir=self.out_dir,
+            )
+            for name, peer_config in self.config.rewind_peers.items()
         ]
 
         if self.config.containers and in_nix_sandbox():
@@ -329,6 +352,7 @@ class Driver:
             *self.machines_qemu,
             *self.machines_nspawn,
             *self.machines_rewind,
+            *self.machines_rewind_peers,
         ]
         # Sort the machines by name for consistency with `nodesAndContainers` in <nixos/lib/testing/network.nix>.
         machines.sort(key=lambda machine: machine.name)
@@ -382,6 +406,7 @@ class Driver:
             machines_qemu=self.machines_qemu,
             machines_nspawn=self.machines_nspawn,
             machines_rewind=self.machines_rewind,
+            machines_rewind_peers=self.machines_rewind_peers,
             vlans=self.vlans,
             driver=self,
             log=self.logger,
@@ -398,6 +423,7 @@ class Driver:
             QemuMachine=QemuMachine,  # for typing
             NspawnMachine=NspawnMachine,  # for typing
             BootedMachine=BootedMachine,  # for typing
+            RewindPeerMachine=RewindPeerMachine,  # for typing
             t=AssertionTester(),
             debug=self.debug,
             dump_machine_ssh=self.dump_machine_ssh,
