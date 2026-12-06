@@ -26,8 +26,10 @@ let
   # Rewind VM gives each NIC the MAC of its VLAN and of this number, as
   # `qemuNicMac` does. The machine finds its NICs by MAC, see the
   # `rewind-vlans` service in `nodes.nix`.
+  # Node 0 also has a NIC on each VLAN of the containers, see
+  # `virtualisation.rewind.bridgeVlans`.
   nodeOf = m: {
-    vlans = vlansOf m;
+    vlans = lib.unique (vlansOf m ++ m.virtualisation.rewind.bridgeVlans);
     number = m.virtualisation.test.nodeNumber;
   };
 
@@ -38,7 +40,7 @@ let
     let
       m = config.rewindvms.${n};
       shared = lib.filter (i: lib.elem i.vlan (vlansOf node)) (interfacesOf m);
-      addresses = lib.concatMap (i: m.networking.interfaces.${i.name}.ipv4.addresses) shared;
+      addresses = lib.concatMap (i: m.networking.interfaces.${i.name}.ipv4.addresses or [ ]) shared;
     in
     if addresses == [ ] then
       throw "`rewindvms.${n}` has no IPv4 address on a VLAN of node 0 (`${name}`), thus the driver cannot connect to it. Give the two machines a VLAN in common, with an address on each."
@@ -145,7 +147,7 @@ in
       The NixOS configuration of the machines that run in Rewind VM, a deterministic VM.
       Without [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs) `= "vms"`, it must have exactly one attribute, because the VM runs one system.
       The test can then have no [{option}`nodes`](#test-opt-nodes).
-      The [{option}`containers`](#test-opt-containers) of the test run in the VM.
+      The [{option}`containers`](#test-opt-containers) of the test run in the VM, or in the VM of node 0 with `rewind.nodesAs = "vms"`.
 
       The VM boots this system, and the test script runs as root in this system.
       With `rewind.nodesAs = "vms"`, each machine boots in a VM of its own. The test script runs in the VM of node 0: the machine of [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes), or else the first name in alphabetical order.
@@ -153,6 +155,7 @@ in
       The system has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus {option}`boot.kernelPackages` has no effect, and the system does not load the modules in {option}`boot.kernelModules`. A value in these options gives a warning.
       With one machine, the VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
       With `rewind.nodesAs = "vms"`, each interface is a network device of the VM, on the network of its VLAN.
+      When the test has containers, node 0 has a network device on each VLAN of node 0 and of the containers, as a port of the bridge of the VLAN. Each interface of node 0 is then a veth on that bridge.
       The builder must have the system features `kvm` and `rewind-<vendor>`, where `<vendor>` is [{option}`rewind.vm.vendor`](#test-opt-rewind.vm.vendor).
 
       The configuration is augmented by the [`defaults`](#test-opt-defaults) option.
@@ -198,7 +201,7 @@ in
         How the other machines of [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes) run, and how many machines [{option}`rewindvms`](#test-opt-rewindvms) can have.
 
         - `"containers"`: `rewindvms` has one machine. The other machines of `nodes` are containers in its VM.
-        - `"vms"`: each machine of `rewindvms` boots in a VM of its own, and `nodes` move to `rewindvms`. The test can have no `containers`.
+        - `"vms"`: each machine of `rewindvms` boots in a VM of its own, and `nodes` move to `rewindvms`. The `containers` of the test run in the VM of node 0.
           The driver runs in the VM of node 0: the machine of `rewind.fromNodes`, or else the first name of `rewindvms` in alphabetical order.
           With [{option}`rewind.driverVM`](#test-opt-rewind.driverVM), node 0 is the VM of [{option}`rewind.driver`](#test-opt-rewind.driver).
           The driver sends the commands for another machine through TCP, to the first IPv4 address of that machine on a VLAN of node 0. Thus each machine must have an address on a VLAN of node 0.
@@ -372,10 +375,6 @@ in
         {
           assertion = vms && !cfg.driverVM -> config.rewindvms ? ${name};
           message = "Node 0 is `${name}`, but `rewindvms` has no such machine. It has: ${lib.concatStringsSep ", " names}.";
-        }
-        {
-          assertion = vms -> config.containers == { };
-          message = "A test with `rewind.nodesAs = \"vms\"` cannot have `containers`.";
         }
         {
           assertion = config.qemuNodes == { };
