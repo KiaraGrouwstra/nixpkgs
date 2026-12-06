@@ -229,6 +229,20 @@ let
       feature = "set `__contentAddressed` to true by default";
     };
 
+    rewindvmVendor = mkOption {
+      type = types.enum [
+        "amd"
+        "intel"
+      ];
+      default = "amd";
+      description = ''
+        The CPU vendor of the builder of NixOS tests that run in Rewind VM.
+        This is the default of the test option `rewind.vm.vendor`.
+        A test builds only on a builder with the system feature `rewind-<vendor>`.
+        Nix cannot read the CPU or the system features of the builder during the evaluation, thus set this option to the vendor of the builder.
+      '';
+    };
+
     allowAliases = mkOption {
       type = types.bool;
       default = true;
