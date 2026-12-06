@@ -156,11 +156,16 @@ in
       {
         name =
           let
-            inherit (config.driverConfiguration) containers vms rewind;
+            inherit (config.driverConfiguration)
+              containers
+              vms
+              rewind
+              rewind_peers
+              ;
             kind = lib.concatStringsSep "-and-" (
               (lib.optional (containers != { }) "container")
               ++ (lib.optional (vms != { }) "vm")
-              ++ (lib.optional (rewind != { }) "rewind")
+              ++ (lib.optional (rewind != { } || rewind_peers != { }) "rewind")
             );
           in
           "${kind}-test-run-${config.name}";
