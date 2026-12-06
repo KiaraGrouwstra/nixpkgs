@@ -356,11 +356,11 @@ let
             default =
               if testRewind.nodesAs != "vms" then
                 "only"
-              else if name == testRewind.driverNode then
+              else if !testRewind.driverVM && name == testRewind.driverNode then
                 "driver"
               else
                 "peer";
-            defaultText = lib.literalMD "from [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs)";
+            defaultText = lib.literalMD "from [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs) and [{option}`rewind.driverVM`](#test-opt-rewind.driverVM)";
             internal = true;
             description = ''
               The role of the machine in Rewind VM, from the settings of the test:

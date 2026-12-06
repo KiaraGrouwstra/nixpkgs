@@ -22,9 +22,14 @@ let
     zipLists
     ;
 
-  nodeNumbers = listToAttrs (
-    zipListsWith nameValuePair (attrNames testModuleArgs.config.allMachines) (range 1 254)
-  );
+  machineNames = attrNames testModuleArgs.config.allMachines;
+  # With `rewind.driverVM`, the driver VM is not in `allMachines`. It gets
+  # the number after the machines.
+  nodeNumbers =
+    listToAttrs (zipListsWith nameValuePair machineNames (range 1 254))
+    // lib.optionalAttrs testModuleArgs.config.rewind.driverVM {
+      driver = lib.length machineNames + 1;
+    };
 
   networkModule =
     { config, ... }:
