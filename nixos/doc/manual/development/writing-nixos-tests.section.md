@@ -230,7 +230,7 @@ nixosTests.docker.extend {
 With [`rewind.nodesAs`](#test-opt-rewind.nodesAs) set to `"vms"`, each machine of `rewindvms` boots in a VM of its own, and with `rewind.fromNodes`, each node becomes a machine in `rewindvms`.
 The test script runs in the VM of node 0: the machine of `rewind.fromNodes`, or else the first name of `rewindvms` in alphabetical order.
 Rewind VM records each VM: node 0 in the run, and each other machine in `peers/<i>` of the run.
-The driver sends the commands for each other machine through TCP, to the address of that machine on a VLAN of node 0. Thus each machine must have an IPv4 address on a VLAN of node 0.
+The driver sends the commands for each other machine through TCP, on VLAN 255. Each VM has a network device `rewind-ctl` on this VLAN, which the test does not configure. Thus the machines need no VLAN in common with node 0, and the network and the firewall of the test cannot stop the commands of the driver. The test cannot use VLAN 255, and each VM can have at most 7 other VLANs.
 The network of the VMs has a fixed latency. The test can have no `containers`.
 
 ```nix

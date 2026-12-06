@@ -230,7 +230,12 @@ let
           || options.networking.useDHCP.highestPrio >= (lib.mkDefault null).priority;
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
         vlans = lib.unique (map (i: i.vlan) interfaces);
-        inherit (config.virtualisation.rewind) role bridgeVlans;
+        inherit (config.virtualisation.rewind)
+          role
+          bridgeVlans
+          controlVlan
+          controlAddress
+          ;
         # With containers, each interface is a veth on a bridge, also when
         # the VM has network devices.
         bridged = role == "only" || bridgeVlans != [ ];
@@ -278,6 +283,18 @@ let
         # the firewall of the machine must not filter the frames that go
         # through them. If it does, the reverse path filter drops the
         # packets that the machine sends to a container.
+        # The test does not configure the device of the control VLAN, thus
+        # the network managers and the firewall of the machine must not
+        # touch it.
+        networking = lib.mkIf (role != "only") {
+          dhcpcd.denyInterfaces = [ "rewind-ctl" ];
+          networkmanager.unmanaged = [ "interface-name:rewind-ctl" ];
+          firewall.trustedInterfaces = [ "rewind-ctl" ];
+        };
+        systemd.network.networks."00-rewind-ctl" = lib.mkIf (role != "only") {
+          matchConfig.Name = "rewind-ctl";
+          linkConfig.Unmanaged = true;
+        };
         boot.kernel.sysctl = lib.mkIf bridged (
           lib.genAttrs [
             "net.bridge.bridge-nf-call-arptables"
@@ -300,7 +317,14 @@ let
           path = [ pkgs.iproute2 ];
           script = lib.concatLines (
             # With the role `"driver"` or `"peer"`, the VM has a network
-            # device for each interface, with the MAC address that QEMU gives to it. The
+            # device on the control VLAN, see
+            # `virtualisation.rewind.controlVlan`.
+            lib.optional (role != "only") ''
+              ${findNic (nicMac controlVlan) "the control VLAN" "rewind-ctl"}
+              ip addr add ${controlAddress}/24 dev rewind-ctl
+              ip link set rewind-ctl up
+            ''
+            # The VM also has a network device for each interface, with the MAC address that QEMU gives to it. The
             # kernel names the devices `eth0`, `eth1` and so on, thus a
             # device can have the name of another interface of the test,
             # or the name of the dummy `eth0`. The script first gives each
@@ -311,7 +335,7 @@ let
             # address of a port to the bridge itself, not to the veth.
             # The network of Rewind VM sends each frame to all the devices on
             # the VLAN, thus the device gets the frames to the veth.
-            lib.optionals (bridged && role != "only") (
+            ++ lib.optionals (bridged && role != "only") (
               map (vlan: ''
                 ${findNic (nicMac vlan) "VLAN ${toString vlan}" "rewind-nic${toString vlan}"}
                 ip link set rewind-nic${toString vlan} address 52:54:01${lib.removePrefix "52:54:00" (nicMac vlan)}
@@ -408,13 +432,33 @@ let
               The VM has a network device for each VLAN of the machine and of the containers. Each device is a port of the bridge of its VLAN, and each interface of the machine is a veth on that bridge.
             '';
           };
+          controlVlan = lib.mkOption {
+            type = lib.types.ints.u8;
+            default = 255;
+            internal = true;
+            description = ''
+              The VLAN that connects the driver to the other machines, when {option}`virtualisation.rewind.role` is `"driver"` or `"peer"`.
+              Each VM has a network device on this VLAN, with the name `rewind-ctl` and the address {option}`virtualisation.rewind.controlAddress`.
+              The interfaces of the test are not on this VLAN, thus the network of the test cannot stop the commands of the driver.
+              The network managers of the machine do not manage this device, and the firewall accepts all packets from it.
+            '';
+          };
+          controlAddress = lib.mkOption {
+            type = lib.types.str;
+            default = "169.254.255.${toString config.virtualisation.test.nodeNumber}";
+            defaultText = lib.literalExpression ''"169.254.255.''${toString config.virtualisation.test.nodeNumber}"'';
+            internal = true;
+            description = ''
+              The IPv4 address of the machine on {option}`virtualisation.rewind.controlVlan`, with the prefix length 24.
+            '';
+          };
           backdoorPort = lib.mkOption {
             type = lib.types.port;
             default = 9997;
             internal = true;
             description = ''
               The TCP port of the root shell that the driver connects to, when {option}`virtualisation.rewind.role` is `"peer"`.
-              The firewall of the machine accepts connections to this port.
+              The root shell accepts connections only on {option}`virtualisation.rewind.controlAddress`.
             '';
           };
         };
@@ -430,11 +474,11 @@ let
           # port. The protocol is the protocol of the backdoor of a QEMU node,
           # see `test-instrumentation.nix`. Each connection gets a new shell.
           (lib.mkIf (cfg.role == "peer") {
-            networking.firewall.allowedTCPPorts = [ cfg.backdoorPort ];
             systemd.sockets.rewind-backdoor = {
               description = "Root shell of the test driver";
               wantedBy = [ "sockets.target" ];
-              listenStreams = [ (toString cfg.backdoorPort) ];
+              listenStreams = [ "${cfg.controlAddress}:${toString cfg.backdoorPort}" ];
+              # `rewind-vlans` adds the address before `sysinit.target`.
               socketConfig.Accept = true;
             };
             systemd.services."rewind-backdoor@" = {
