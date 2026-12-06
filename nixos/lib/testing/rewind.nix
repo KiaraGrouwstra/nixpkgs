@@ -2,7 +2,8 @@
 # the same result each time for the same VM settings. The VM boots the
 # system of node 0, and the driver runs in that system. With
 # `rewind.nodesAs = "vms"`, each other machine boots in a VM of its own, a
-# peer, on the network of Rewind VM.
+# peer, on the network of Rewind VM. With `rewind.driverVM`, node 0 is a
+# VM of its own that runs only the driver, and each machine is a peer.
 {
   config,
   hostPkgs,
@@ -16,9 +17,9 @@ let
   vms = cfg.nodesAs == "vms";
   names = lib.attrNames config.rewindvms;
   # Node 0: the machine whose VM runs the driver.
-  name = cfg.driverNode;
-  node = config.rewindvms.${name};
-  peers = lib.filter (n: n != name) names;
+  name = if cfg.driverVM then "driver" else cfg.driverNode;
+  node = if cfg.driverVM then cfg.driver else config.rewindvms.${name};
+  peers = if cfg.driverVM then names else lib.filter (n: n != name) names;
 
   interfacesOf = m: lib.attrValues m.virtualisation.allInterfaces;
   vlansOf = m: map (i: i.vlan) (interfacesOf m);
@@ -40,7 +41,7 @@ let
       addresses = lib.concatMap (i: m.networking.interfaces.${i.name}.ipv4.addresses) shared;
     in
     if addresses == [ ] then
-      throw "`rewindvms.${n}` has no IPv4 address on a VLAN of `rewindvms.${name}`, thus the driver cannot connect to it. Give the two machines a VLAN in common, with an address on each."
+      throw "`rewindvms.${n}` has no IPv4 address on a VLAN of node 0 (`${name}`), thus the driver cannot connect to it. Give the two machines a VLAN in common, with an address on each."
     else
       (lib.head addresses).address;
   init = "${node.system.build.toplevel}/init";
@@ -148,6 +149,7 @@ in
 
       The VM boots this system, and the test script runs as root in this system.
       With `rewind.nodesAs = "vms"`, each machine boots in a VM of its own. The test script runs in the VM of node 0: the machine of [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes), or else the first name in alphabetical order.
+      With [{option}`rewind.driverVM`](#test-opt-rewind.driverVM), node 0 is a VM of its own, and no machine of `rewindvms` runs the test script.
       The system has no kernel of its own: it runs the kernel of Rewind VM, which has no loadable modules. Thus {option}`boot.kernelPackages` has no effect, and the system does not load the modules in {option}`boot.kernelModules`. A value in these options gives a warning.
       With one machine, the VM has no network device: each interface of the machine is a veth, connected to the bridge of its VLAN, where the containers connect too.
       With `rewind.nodesAs = "vms"`, each interface is a network device of the VM, on the network of its VLAN.
@@ -198,6 +200,7 @@ in
         - `"containers"`: `rewindvms` has one machine. The other machines of `nodes` are containers in its VM.
         - `"vms"`: each machine of `rewindvms` boots in a VM of its own, and `nodes` move to `rewindvms`. The test can have no `containers`.
           The driver runs in the VM of node 0: the machine of `rewind.fromNodes`, or else the first name of `rewindvms` in alphabetical order.
+          With [{option}`rewind.driverVM`](#test-opt-rewind.driverVM), node 0 is the VM of [{option}`rewind.driver`](#test-opt-rewind.driver).
           The driver sends the commands for another machine through TCP, to the first IPv4 address of that machine on a VLAN of node 0. Thus each machine must have an address on a VLAN of node 0.
           Rewind VM records each machine: node 0 in the run, and each other machine in `peers/<i>` of the run. The network has a fixed latency.
           Only node 0 has a Nix database.
@@ -215,7 +218,32 @@ in
           lib.head names;
       defaultText = lib.literalMD "[{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes), or else the first name of [{option}`rewindvms`](#test-opt-rewindvms)";
       internal = true;
-      description = "The machine of `rewindvms` whose VM runs the driver: node 0.";
+      description = "The machine of `rewindvms` whose VM runs the driver: node 0. Not used with `rewind.driverVM`.";
+    };
+
+    driverVM = mkOption {
+      type = types.bool;
+      default = false;
+      example = true;
+      description = ''
+        Whether the driver runs in a VM of its own, node 0, which boots the system of [{option}`rewind.driver`](#test-opt-rewind.driver).
+        Each machine of [{option}`rewindvms`](#test-opt-rewindvms) is then a peer, and the driver sends the commands for each machine through TCP.
+        Thus the test script does not run in a machine of the test, and no machine of the test has the Nix database of node 0.
+        Needs [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs) `= "vms"`.
+      '';
+    };
+
+    driver = mkOption {
+      type = config.rewindNode.type;
+      default = { };
+      visible = "shallow";
+      description = ''
+        The NixOS configuration of node 0 with [{option}`rewind.driverVM`](#test-opt-rewind.driverVM).
+        The machine has the name `driver`, an interface on each VLAN of the machines of [{option}`rewindvms`](#test-opt-rewindvms), and the node number after the node numbers of these machines.
+        The test script has no machine object for it.
+
+        The configuration is augmented by the [`defaults`](#test-opt-defaults) option.
+      '';
     };
 
     package = lib.mkPackageOption hostPkgs "rewindvm" { };
@@ -273,7 +301,7 @@ in
                   node.virtualisation.memorySize + 2048
                 ) fromNodes;
             defaultText = lib.literalMD ''
-              The `virtualisation.memorySize` of node 0 in `rewindvms` plus 2048.
+              The `virtualisation.memorySize` of node 0 (a machine of `rewindvms`, or `rewind.driver`) plus 2048.
               With `rewind.fromNodes`, plus the `virtualisation.memorySize` of each machine that moves to `containers`.
             '';
             description = ''
@@ -329,7 +357,19 @@ in
           message = "`rewindvms` must have exactly one machine, because Rewind VM runs one system. It has: ${lib.concatStringsSep ", " names}. Set `rewind.nodesAs = \"vms\"` to boot each machine in a VM of its own.";
         }
         {
-          assertion = vms -> config.rewindvms ? ${name};
+          assertion = cfg.driverVM -> vms;
+          message = "`rewind.driverVM` needs `rewind.nodesAs = \"vms\"`.";
+        }
+        {
+          assertion = cfg.driverVM -> !(config.rewindvms ? driver);
+          message = "With `rewind.driverVM`, the machine of the driver has the name `driver`, thus `rewindvms` cannot have a machine with this name.";
+        }
+        {
+          assertion = cfg.driverVM -> lib.length names < 254;
+          message = "With `rewind.driverVM`, the driver has a node number after the machines of `rewindvms`, thus `rewindvms` can have at most 253 machines.";
+        }
+        {
+          assertion = vms && !cfg.driverVM -> config.rewindvms ? ${name};
           message = "Node 0 is `${name}`, but `rewindvms` has no such machine. It has: ${lib.concatStringsSep ", " names}.";
         }
         {
@@ -350,22 +390,33 @@ in
       # Higher priority than the `mkDefault` of the containers, lower than a definition in the test.
       containerDefaults.services.openssh.settings.UsePAM = lib.mkOverride 900 true;
 
+      # `inRewind` packs the closure of the attributes of the derivation, thus
+      # `rewindBoot` must be one of them. With `rewind.driverVM`, no other
+      # attribute has the system of node 0.
       rawTestDerivation = lib.mkForce (
-        lib.overrideDerivation
-          (cfg.package.lib.inRewind cfg.vm (
-            hostPkgs.stdenv.mkDerivation (
+        cfg.package.lib.inRewind cfg.vm (
+          hostPkgs.stdenv.mkDerivation (
+            lib.extends (_: _: { rewindBoot = init; }) (
               if node.nix.enable then registerPaths else config.rawTestDerivationArg
             )
-          ))
-          (_: {
-            rewindBoot = init;
-          })
+          )
+        )
       );
 
-      driverConfiguration.rewind.${name} = {
-        inherit name;
-        # The VM starts the system, not the driver.
-        start_script = init;
+      # With `rewind.driverVM`, the test script has no machine object for
+      # node 0.
+      driverConfiguration.rewind = lib.optionalAttrs (!cfg.driverVM) {
+        ${name} = {
+          inherit name;
+          # The VM starts the system, not the driver.
+          start_script = init;
+        };
+      };
+    })
+    (lib.mkIf cfg.driverVM {
+      rewind.driver = {
+        virtualisation.rewind.role = "driver";
+        virtualisation.vlans = lib.unique (lib.concatMap vlansOf (lib.attrValues config.rewindvms));
       };
     })
     (lib.mkIf (config.rewindvms != { } && vms) {
