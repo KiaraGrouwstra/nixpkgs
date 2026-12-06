@@ -37,6 +37,8 @@ let
     "rewind-trace"
     "rewind-path-lock"
     "rewind-time"
+    "rewind-cpus"
+    "rewind-net"
   ];
 
   # The config of rewindvm, then `nixos-tests.config`. Remove from the

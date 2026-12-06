@@ -15,7 +15,7 @@
   nixseparatedebuginfod2,
 }:
 let
-  rev = "5b82c91114a52809d9d2ab6acd66d14f8f6836bb";
+  rev = "04ab386cd3b3afa9306ad40b320375b6d3ca2028";
 
   src = fetchFromGitHub {
     owner = "KiaraGrouwstra";
@@ -26,7 +26,7 @@ let
     postFetch = ''
       rm -r $out/docs $out/site
     '';
-    hash = "sha256-9zh1M0NcQBXtsDML4zV+8Jvo0ZHS0zpZtwNDpumWGfg=";
+    hash = "sha256-WhiDTpcfXTczqdWxtfa6aTM0EFcfv2AEnocu+0PVoHw=";
   };
 
   kernel = callPackage ./kernel.nix { inherit src; };
@@ -39,10 +39,10 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "rewindvm";
-  version = "0.19.0-unstable-2026-12-03";
+  version = "0.19.0-unstable-2026-12-06";
   inherit src;
 
-  cargoHash = "sha256-FTDsvYWKk4mFX8+JbS+UHeh97aYtG5iMVktIAi3HT7Q=";
+  cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";
 
   cargoBuildFlags = [
     "--package"
