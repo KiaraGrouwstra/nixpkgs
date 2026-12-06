@@ -27,25 +27,17 @@ let
   # `qemuNicMac` does. The machine finds its NICs by MAC, see the
   # `rewind-vlans` service in `nodes.nix`.
   # Node 0 also has a NIC on each VLAN of the containers, see
-  # `virtualisation.rewind.bridgeVlans`.
+  # `virtualisation.rewind.bridgeVlans`. Each VM also has a NIC on the
+  # control VLAN, see `virtualisation.rewind.controlVlan`.
   nodeOf = m: {
-    vlans = lib.unique (vlansOf m ++ m.virtualisation.rewind.bridgeVlans);
+    vlans = lib.unique (
+      vlansOf m ++ m.virtualisation.rewind.bridgeVlans ++ [ m.virtualisation.rewind.controlVlan ]
+    );
     number = m.virtualisation.test.nodeNumber;
   };
-
-  # The address that the driver connects to: the first IPv4 address of the
-  # peer on a VLAN of node 0.
-  peerAddress =
-    n:
-    let
-      m = config.rewindvms.${n};
-      shared = lib.filter (i: lib.elem i.vlan (vlansOf node)) (interfacesOf m);
-      addresses = lib.concatMap (i: m.networking.interfaces.${i.name}.ipv4.addresses or [ ]) shared;
-    in
-    if addresses == [ ] then
-      throw "`rewindvms.${n}` has no IPv4 address on a VLAN of node 0 (`${name}`), thus the driver cannot connect to it. Give the two machines a VLAN in common, with an address on each."
-    else
-      (lib.head addresses).address;
+  # The number of NICs that a VM of Rewind VM can have.
+  maxNics = 8;
+  vmMachines = lib.optional cfg.driverVM cfg.driver ++ lib.attrValues config.rewindvms;
   init = "${node.system.build.toplevel}/init";
 
   # The VM has the store of the test, but no Nix database. The builder runs
@@ -204,7 +196,8 @@ in
         - `"vms"`: each machine of `rewindvms` boots in a VM of its own, and `nodes` move to `rewindvms`. The `containers` of the test run in the VM of node 0.
           The driver runs in the VM of node 0: the machine of `rewind.fromNodes`, or else the first name of `rewindvms` in alphabetical order.
           With [{option}`rewind.driverVM`](#test-opt-rewind.driverVM), node 0 is the VM of [{option}`rewind.driver`](#test-opt-rewind.driver).
-          The driver sends the commands for another machine through TCP, to the first IPv4 address of that machine on a VLAN of node 0. Thus each machine must have an address on a VLAN of node 0.
+          The driver sends the commands for another machine through TCP, on a VLAN that only the driver and the backdoors use. Thus the machines need no VLAN in common with node 0, and the network of the test cannot stop the commands of the driver.
+          Each VM can have at most ${toString (maxNics - 1)} VLANs, with the VLANs of the containers on node 0. The test cannot use VLAN 255.
           Rewind VM records each machine: node 0 in the run, and each other machine in `peers/<i>` of the run. The network has a fixed latency.
           Only node 0 has a Nix database.
       '';
@@ -376,6 +369,27 @@ in
           assertion = vms && !cfg.driverVM -> config.rewindvms ? ${name};
           message = "Node 0 is `${name}`, but `rewindvms` has no such machine. It has: ${lib.concatStringsSep ", " names}.";
         }
+      ]
+      ++ lib.optionals vms (
+        lib.concatMap (
+          m:
+          let
+            n = m.virtualisation.test.nodeName;
+            inherit (m.virtualisation.rewind) controlVlan;
+          in
+          [
+            {
+              assertion = !lib.elem controlVlan (vlansOf m ++ m.virtualisation.rewind.bridgeVlans);
+              message = "`${n}` uses VLAN ${toString controlVlan}, but in Rewind VM this VLAN connects the driver to the machines.";
+            }
+            {
+              assertion = lib.length (nodeOf m).vlans <= maxNics;
+              message = "`${n}` has ${toString (lib.length (nodeOf m).vlans - 1)} VLANs, but a VM of Rewind VM has at most ${toString maxNics} network devices, and one of them is on the VLAN that connects the driver to the machines.";
+            }
+          ]
+        ) vmMachines
+      )
+      ++ [
         {
           assertion = config.qemuNodes == { };
           message = "A test with `rewindvms` cannot have `nodes`.";
@@ -416,7 +430,8 @@ in
     (lib.mkIf cfg.driverVM {
       rewind.driver = {
         virtualisation.rewind.role = "driver";
-        virtualisation.vlans = lib.unique (lib.concatMap vlansOf (lib.attrValues config.rewindvms));
+        # The driver needs only the control VLAN.
+        virtualisation.vlans = [ ];
       };
     })
     (lib.mkIf (config.rewindvms != { } && vms) {
@@ -437,7 +452,7 @@ in
 
       driverConfiguration.rewind_peers = lib.genAttrs peers (n: {
         name = n;
-        address = peerAddress n;
+        address = config.rewindvms.${n}.virtualisation.rewind.controlAddress;
         port = config.rewindvms.${n}.virtualisation.rewind.backdoorPort;
       });
     })

@@ -21,8 +21,9 @@
     assert a.succeed("hostname").strip() == "a"
     a.succeed("ping -c1 -W5 b")
     b.succeed("ping -c1 -W5 a")
-    # The driver is node 3.
-    a.succeed("ping -c1 -W5 192.168.1.3")
+    # The driver is node 3. It is only on the control VLAN.
+    a.succeed("ping -c1 -W5 169.254.255.3")
+    a.fail("ping -c1 -W1 192.168.1.3")
     a.fail("false")
   '';
 }
