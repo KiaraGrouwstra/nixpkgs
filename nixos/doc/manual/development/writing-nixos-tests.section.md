@@ -212,7 +212,7 @@ Change `rewind.vm.seed` or `rewind.vm.schedule` to try a different run.
 }
 ```
 
-The VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes`.
+By default, the VM runs one system, so `rewindvms` has exactly one machine, and the test has no `nodes`.
 The [`containers`](#test-opt-containers) of the test run in the VM.
 To run a test that has `nodes` in Rewind VM without a change to the test, set [`rewind.fromNodes`](#test-opt-rewind.fromNodes) to the name of one node: that node becomes the machine in `rewindvms`, and the other nodes become containers.
 
@@ -224,6 +224,25 @@ nixosTests.docker.extend {
       rewind.vm.vendor = "intel";
     }
   ];
+}
+```
+
+With [`rewind.nodesAs`](#test-opt-rewind.nodesAs) set to `"vms"`, each machine of `rewindvms` boots in a VM of its own, and with `rewind.fromNodes`, each node becomes a machine in `rewindvms`.
+The test script runs in the VM of node 0: the machine of `rewind.fromNodes`, or else the first name of `rewindvms` in alphabetical order.
+Rewind VM records each VM: node 0 in the run, and each other machine in `peers/<i>` of the run.
+The driver sends the commands for each other machine through TCP, to the address of that machine on a VLAN of node 0. Thus each machine must have an IPv4 address on a VLAN of node 0.
+The network of the VMs has a fixed latency. The test can have no `containers`.
+
+```nix
+{
+  rewind.nodesAs = "vms";
+  rewindvms.client = { };
+  rewindvms.server = { };
+  testScript = ''
+    start_all()
+    server.wait_for_unit("multi-user.target")
+    client.succeed("ping -c 1 server")
+  '';
 }
 ```
 

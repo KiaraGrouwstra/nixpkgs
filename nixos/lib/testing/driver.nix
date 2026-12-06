@@ -53,10 +53,17 @@ let
       rewindMachineTypeHints = map (name: "${pythonizeName name} = create_fake_booted_machine()") (
         lib.attrNames config.driverConfiguration.rewind
       );
+      rewindPeerTypeHints = map (name: "${pythonizeName name} = create_fake_rewind_peer_machine()") (
+        lib.attrNames config.driverConfiguration.rewind_peers
+      );
       vlanTypeHints = map (i: "vlan${toString i} = create_fake_vlan()") config.driverConfiguration.vlans;
     in
     lib.strings.concatStringsSep "\n" (
-      vlanTypeHints ++ vmMachineTypeHints ++ containerMachineTypeHints ++ rewindMachineTypeHints
+      vlanTypeHints
+      ++ vmMachineTypeHints
+      ++ containerMachineTypeHints
+      ++ rewindMachineTypeHints
+      ++ rewindPeerTypeHints
     );
 
   withChecks = lib.warnIf config.skipLint "Linting is disabled";

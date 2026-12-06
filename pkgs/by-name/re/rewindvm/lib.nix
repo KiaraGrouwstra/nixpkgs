@@ -10,6 +10,16 @@
 # A `layers` list in the first argument gives store layers (`storeLayer`)
 # that the VM mounts below the image of the build. The layers are not part
 # of the machine: they go into `rewindLayers`, not `rewindFlags`.
+#
+# A `nodes` list in the first argument makes the build one machine of a
+# network. Node 0 is the build: it gives only `vlans`, the VLANs of its
+# NICs. Each other node is a peer that boots `boot` as PID 1, with `mem`
+# MiB of memory (default 1024) and a NIC on each of its `vlans`. Each node
+# can give the `number` in the last byte of its MACs, as a NixOS test
+# numbers its nodes; node `i` has the number `i + 1` otherwise. The nodes
+# go into `rewindNodes`, and the hash of the derivation covers each
+# `boot`. Rewind VM records the turns of each node: node 0 in the run,
+# and each peer in `peers/<i>` of the run.
 {
   lib,
   runtimeShell,
@@ -95,9 +105,57 @@ let
   '';
 
   split = args: {
-    machine = machineOf (removeAttrs args [ "layers" ]);
+    machine = machineOf (
+      removeAttrs args [
+        "layers"
+        "nodes"
+      ]
+    );
     layers = args.layers or [ ];
+    nodes = args.nodes or [ ];
   };
+
+  # Node `index` of a `nodes` list as `rewind build` reads it. Node 0 is
+  # the build, which boots its own builder with the memory of the machine.
+  nodeOf =
+    index: node:
+    let
+      name = "rewind: node ${toString index}";
+      allowed =
+        if index == 0 then
+          [
+            "number"
+            "vlans"
+          ]
+        else
+          [
+            "boot"
+            "mem"
+            "number"
+            "vlans"
+          ];
+      unknown = lib.subtractLists allowed (lib.attrNames node);
+    in
+    assert lib.assertMsg (unknown == [ ]) (
+      "${name} gives ${lib.concatStringsSep ", " unknown}, but takes only ${lib.concatStringsSep ", " allowed}"
+      + lib.optionalString (index == 0) "; node 0 is the build itself"
+    );
+    assert lib.assertMsg (index == 0 || node ? boot) "${name} gives no boot";
+    assert lib.assertMsg (lib.all builtins.isInt (node.vlans or [ ])) "${name}: vlans are numbers";
+    assert lib.assertMsg (builtins.isInt (node.number or 1)) "${name}: number is a number";
+    node
+    # The interpolation keeps the context of `boot`, thus its derivation
+    # is an input of the build.
+    // lib.optionalAttrs (node ? boot) { boot = "${node.boot}"; };
+
+  # No attribute when there are no nodes, so that a derivation of one
+  # machine keeps the same hash.
+  nodesAttr =
+    nodes:
+    assert lib.assertMsg (builtins.isList nodes) "rewind: nodes is a list";
+    lib.optionalAttrs (nodes != [ ]) {
+      rewindNodes = builtins.toJSON (lib.imap0 nodeOf nodes);
+    };
 
   # No attribute when there are no layers, so that such a derivation keeps
   # the same hash as upstream gives it.
@@ -160,7 +218,7 @@ in
 
     # Inputs
 
-    1\. The machine: `epoch` (required), `seed`, `schedule`, `clock`, `cpu`, `vendor`, `cores`, `mem`, and `layers`.
+    1\. The machine: `epoch` (required), `seed`, `schedule`, `clock`, `cpu`, `vendor`, `cores`, `mem`, `layers`, and `nodes`.
 
     2\. The derivation. It must not be a fixed-output derivation.
 
@@ -173,11 +231,12 @@ in
   inRewind =
     args: drv:
     let
-      inherit (split args) machine layers;
+      inherit (split args) machine layers nodes;
 
       # Each store path that `drv` names, in one file. The closure of the
-      # file is the closure that the builder of `drv` can read.
-      inputs = writeText "${drv.name}-inputs" (builtins.toJSON drv.drvAttrs);
+      # file is the closure that the builder of `drv` can read. The systems
+      # that the peers boot are in this closure too.
+      inputs = writeText "${drv.name}-inputs" (builtins.toJSON (drv.drvAttrs // nodesAttr nodes));
       closure = closureInfo { rootPaths = [ inputs ]; };
     in
     assert lib.assertMsg (!(drv.drvAttrs ? outputHash)) ''
@@ -207,5 +266,6 @@ in
         rewindRuntime = toString rewindvm;
       }
       // layersAttr layers
+      // nodesAttr nodes
     );
 }

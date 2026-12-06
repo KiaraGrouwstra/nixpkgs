@@ -11,7 +11,13 @@ from test_driver.driver import Driver
 from test_driver.logger import AbstractLogger, CompositeLogger
 from typing_extensions import Protocol
 
-from test_driver.machine import BaseMachine, BootedMachine, NspawnMachine, QemuMachine
+from test_driver.machine import (
+    BaseMachine,
+    BootedMachine,
+    NspawnMachine,
+    QemuMachine,
+    RewindPeerMachine,
+)
 from test_driver.vlan import VLan
 
 
@@ -56,6 +62,7 @@ machines: List[BaseMachine] = []
 machines_nspawn: List[NspawnMachine] = []
 machines_qemu: List[QemuMachine] = []
 machines_rewind: List[BootedMachine] = []
+machines_rewind_peers: List[RewindPeerMachine] = []
 t = AssertionTester()
 vlans: List[VLan] = []
 
@@ -81,6 +88,10 @@ def create_fake_nspawn_machine() -> NspawnMachine:
 
 def create_fake_booted_machine() -> BootedMachine:
     raise Exception("fake booted machine")
+
+
+def create_fake_rewind_peer_machine() -> RewindPeerMachine:
+    raise Exception("fake rewind peer machine")
 
 
 def create_fake_vlan() -> VLan:

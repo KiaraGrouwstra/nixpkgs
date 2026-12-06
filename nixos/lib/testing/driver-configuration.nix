@@ -59,6 +59,30 @@ in
           rewind = nodeConfigurationAttrs { } // {
             default = { };
           };
+          # The machines in the other VMs of Rewind VM. The driver sends
+          # their commands to a root shell on a TCP port.
+          rewind_peers = lib.mkOption {
+            internal = true;
+            default = { };
+            type = types.attrsOf (
+              types.submodule {
+                options = {
+                  name = lib.mkOption {
+                    internal = true;
+                    type = types.str;
+                  };
+                  address = lib.mkOption {
+                    internal = true;
+                    type = types.str;
+                  };
+                  port = lib.mkOption {
+                    internal = true;
+                    type = types.port;
+                  };
+                };
+              }
+            );
+          };
           vlans = lib.mkOption {
             internal = true;
             type = types.listOf types.ints.unsigned;

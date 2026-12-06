@@ -200,6 +200,7 @@ in
     containers = runTest ./nixos-test-driver/containers.nix;
     rewind = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind.nix;
     rewind-containers = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-containers.nix;
+    rewind-vms = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-vms.nix;
     nspawn-interactive = runTest ./nixos-test-driver/nspawn-interactive.nix;
     nspawn-daemon-reexec-dbus = runTest ./nspawn-daemon-reexec-dbus.nix;
     multi-arch-test = runTest ./nixos-test-driver/multi-arch-test.nix;
