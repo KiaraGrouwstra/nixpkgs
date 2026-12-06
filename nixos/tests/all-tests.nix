@@ -203,6 +203,7 @@ in
     rewind-vms = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-vms.nix;
     rewind-vms-driver-vm = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-vms-driver-vm.nix;
     rewind-vms-containers = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-vms-containers.nix;
+    rewind-vms-isolated = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/rewind-vms-isolated.nix;
     nspawn-interactive = runTest ./nixos-test-driver/nspawn-interactive.nix;
     nspawn-daemon-reexec-dbus = runTest ./nspawn-daemon-reexec-dbus.nix;
     multi-arch-test = runTest ./nixos-test-driver/multi-arch-test.nix;
