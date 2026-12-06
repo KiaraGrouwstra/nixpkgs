@@ -20,5 +20,21 @@
     a.succeed("ping -c1 -W5 b")
     b.succeed("ping -c1 -W5 a")
     b.fail("false")
+
+    # A peer has no shared directory: the files go over the root shell.
+    # The file is larger than one argument of a command can be.
+    import os, tempfile
+    data = bytes(range(256)) * 800
+    with tempfile.TemporaryDirectory() as d:
+        os.mkdir(f"{d}/dir")
+        with open(f"{d}/dir/big", "wb") as f:
+            f.write(data)
+        os.chmod(f"{d}/dir/big", 0o750)
+        b.copy_from_host(f"{d}/dir", "/root/copied")
+    b.succeed("test $(stat -c %a:%U /root/copied/big) = 750:root")
+    b.succeed("test $(wc -c < /root/copied/big) = 204800")
+    b.copy_from_machine("/root/copied/big", "from-b")
+    with open(b.out_dir / "from-b/big", "rb") as f:
+        assert f.read() == data
   '';
 }
