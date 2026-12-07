@@ -7,6 +7,7 @@
   config,
   lib,
   options,
+  pkgs,
   ...
 }:
 let
@@ -49,11 +50,7 @@ let
       keepVariables = false;
       variables = null;
     };
-    tpm = {
-      deviceModel = null;
-      enable = false;
-      provisioning = null;
-    };
+    tpm.deviceModel = null;
     qemu = {
       consoles = [ ];
       diskInterface = "virtio";
@@ -94,7 +91,6 @@ let
     [ "emptyDiskImages" ]
     [ "installBootLoader" ]
     [ "qemu" "drives" ]
-    [ "tpm" "enable" ]
     [ "useBIOSBoot" ]
     [ "useBootLoader" ]
     [ "useEFIBoot" ]
@@ -160,6 +156,28 @@ in
             The store of the VM has the closure of the test, thus these paths are added to {option}`system.extraDependencies`.
           '';
         };
+        tpm.enable = lib.mkEnableOption ''
+          a TPM 2.0 device in the machine.
+          The machine runs `swtpm` with the vTPM proxy of the kernel, thus the device is {file}`/dev/tpm0`, with the resource manager {file}`/dev/tpmrm0`.
+          The state of the TPM is in {file}`/run/swtpm`, thus the machine gets a new TPM each time it boots
+        '';
+        tpm.package = lib.mkOption {
+          type = lib.types.raw;
+          default = null;
+          description = ''
+            Has no effect: `swtpm` runs in the machine, from `pkgs`.
+            The value is not evaluated, because in QEMU it is a package of {option}`virtualisation.host.pkgs`.
+          '';
+        };
+        tpm.provisioning = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            Script to provision the TPM.
+            It runs in the machine when the device exists, before `tpm2.target`.
+            `TPM2TOOLS_TCTI` and `TCTI` are set to the resource manager {file}`/dev/tpmrm0`, and `tpm2-tools` is in `PATH`.
+          '';
+        };
         fileSystems = lib.mkOption {
           inherit (options.fileSystems) type;
           default = { };
@@ -174,6 +192,36 @@ in
 
   config = {
     system.extraDependencies = cfg.additionalPaths;
+
+    # The kernel makes the device when `swtpm` opens `/dev/vtpmx`. The unit
+    # starts before `sysinit.target`, so that a unit that reads the device
+    # without a dependency on it finds it.
+    systemd.services.rewind-swtpm = lib.mkIf cfg.tpm.enable {
+      description = "TPM 2.0 device (swtpm with the vTPM proxy)";
+      wantedBy = [ "sysinit.target" ];
+      before = [
+        "sysinit.target"
+        "tpm2.target"
+      ];
+      unitConfig.DefaultDependencies = false;
+      serviceConfig = {
+        Type = "exec";
+        RuntimeDirectory = "swtpm";
+        RuntimeDirectoryPreserve = true;
+        ExecStart = "${lib.getExe' pkgs.swtpm "swtpm"} chardev --vtpm-proxy --tpm2 --tpmstate dir=/run/swtpm";
+        ExecStartPost = pkgs.writeShellScript "rewind-swtpm-ready" ''
+          until [ -c /dev/tpmrm0 ]; do ${pkgs.coreutils}/bin/sleep 0.1; done
+          ${lib.optionalString (cfg.tpm.provisioning != null) ''
+            (
+              export TPM2TOOLS_TCTI=device:/dev/tpmrm0 TCTI=device:/dev/tpmrm0
+              export PATH=${lib.makeBinPath [ pkgs.tpm2-tools ]}:$PATH
+              ${cfg.tpm.provisioning}
+            )
+          ''}
+        '';
+        TimeoutStartSec = 60;
+      };
+    };
     fileSystems = networkFileSystems;
 
     assertions = [
