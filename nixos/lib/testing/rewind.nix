@@ -454,6 +454,19 @@ in
         name = n;
         address = config.rewindvms.${n}.virtualisation.rewind.controlAddress;
         port = config.rewindvms.${n}.virtualisation.rewind.backdoorPort;
+        # A peer boots the system directly, as node 0, but it has no
+        # builder that registers the closure. The driver does it before it
+        # starts the machine. `nix-daemon` does not run yet, thus the
+        # command uses the local store.
+        register_command =
+          let
+            m = config.rewindvms.${n};
+            peerRegInfo = hostPkgs.closureInfo { rootPaths = [ m.system.build.toplevel ]; };
+          in
+          if m.nix.enable then
+            "NIX_REMOTE=local ${lib.getExe' m.nix.package.out "nix-store"} --load-db < ${peerRegInfo}/registration"
+          else
+            null;
       });
     })
   ];
