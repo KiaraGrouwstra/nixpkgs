@@ -79,6 +79,11 @@ in
                     internal = true;
                     type = types.port;
                   };
+                  register_command = lib.mkOption {
+                    internal = true;
+                    default = null;
+                    type = types.nullOr types.str;
+                  };
                 };
               }
             );

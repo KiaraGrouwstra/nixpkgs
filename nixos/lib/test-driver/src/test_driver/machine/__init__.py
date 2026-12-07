@@ -1774,7 +1774,65 @@ class QemuMachine(BaseMachine):
         self.efi_vars.write(add)
 
 
-class SharedKernelMachine(BaseMachine):
+class JournalConsoleMachine(BaseMachine):
+    """
+    A machine without a serial console that the driver can read. The test
+    instrumentation sends the journal to the console of a QEMU machine,
+    thus the journal of the current boot stands in for the console output.
+    """
+
+    _console_cursor: str | None = None
+
+    def _read_journal(self, after_cursor: str | None) -> tuple[str, str | None]:
+        """
+        Return the journal messages of the current boot after the cursor,
+        and the cursor of the last message.
+        """
+        args: list[str] = ["journalctl", "-b", "--no-pager", "-o", "cat"]
+        if after_cursor is not None:
+            args += ["--after-cursor", after_cursor]
+        args.append("--show-cursor")
+        _, out = self.execute(make_command(args))
+        cursor = after_cursor
+        lines = out.splitlines()
+        if lines and lines[-1].startswith("-- cursor: "):
+            cursor = lines.pop().removeprefix("-- cursor: ")
+        return ("".join(line + "\n" for line in lines), cursor)
+
+    def wait_for_console_text(
+        self, regex: str, timeout: Duration | None = None
+    ) -> None:
+        """
+        Wait until the supplied regular expressions match the console output.
+        The machine has no serial console: the journal of the current boot
+        stands in for it. Output that one call has read is not read again by
+        the next call.
+        """
+        _warn_if_numeric_duration(timeout, "wait_for_console_text")
+        console = io.StringIO()
+
+        def console_matches(_last_try: bool) -> bool:
+            text, self._console_cursor = self._read_journal(self._console_cursor)
+            console.write(text)
+            return re.search(regex, console.getvalue()) is not None
+
+        with self.nested(f"waiting for {regex} to appear on console"):
+            if timeout is not None:
+                retry(console_matches, as_timedelta(timeout))
+            else:
+                while not console_matches(False):
+                    time.sleep(1)
+
+    def get_console_log(self) -> str:
+        """
+        Get the console output of the machine since boot. The machine has no
+        serial console: this is the journal of the current boot.
+        """
+        text, _ = self._read_journal(None)
+        return text
+
+
+class SharedKernelMachine(JournalConsoleMachine):
     """
     A machine that runs on the kernel of the driver. Commands in the
     machine drive its X server with xdotool and xwd, and the machine sees
@@ -1892,60 +1950,6 @@ class SharedKernelMachine(BaseMachine):
         # writes without a sync. sync() is not namespaced: it waits for the
         # writeback of all disks of the host.
         return False
-
-    # The machine has no serial console. The test instrumentation sends the
-    # journal to the console of a QEMU machine, thus the journal of the
-    # current boot stands in for the console output.
-
-    _console_cursor: str | None = None
-
-    def _read_journal(self, after_cursor: str | None) -> tuple[str, str | None]:
-        """
-        Return the journal messages of the current boot after the cursor,
-        and the cursor of the last message.
-        """
-        args: list[str] = ["journalctl", "-b", "--no-pager", "-o", "cat"]
-        if after_cursor is not None:
-            args += ["--after-cursor", after_cursor]
-        args.append("--show-cursor")
-        _, out = self.execute(make_command(args))
-        cursor = after_cursor
-        lines = out.splitlines()
-        if lines and lines[-1].startswith("-- cursor: "):
-            cursor = lines.pop().removeprefix("-- cursor: ")
-        return ("".join(line + "\n" for line in lines), cursor)
-
-    def wait_for_console_text(
-        self, regex: str, timeout: Duration | None = None
-    ) -> None:
-        """
-        Wait until the supplied regular expressions match the console output.
-        The machine has no serial console: the journal of the current boot
-        stands in for it. Output that one call has read is not read again by
-        the next call.
-        """
-        _warn_if_numeric_duration(timeout, "wait_for_console_text")
-        console = io.StringIO()
-
-        def console_matches(_last_try: bool) -> bool:
-            text, self._console_cursor = self._read_journal(self._console_cursor)
-            console.write(text)
-            return re.search(regex, console.getvalue()) is not None
-
-        with self.nested(f"waiting for {regex} to appear on console"):
-            if timeout is not None:
-                retry(console_matches, as_timedelta(timeout))
-            else:
-                while not console_matches(False):
-                    time.sleep(1)
-
-    def get_console_log(self) -> str:
-        """
-        Get the console output of the machine since boot. The machine has no
-        serial console: this is the journal of the current boot.
-        """
-        text, _ = self._read_journal(None)
-        return text
 
 
 class NspawnMachine(SharedKernelMachine):
@@ -2442,6 +2446,11 @@ class BootedMachine(SharedKernelMachine):
         with subprocess.Popen(
             ["/bin/sh", "-c", self._shell_command(command, timeout)],
             env={},
+            # The backdoor of a QEMU node runs commands in /tmp. The
+            # working directory of the build (/build) is not readable
+            # by other users, thus a command that changes the user (for
+            # example `su rabbitmq -c rabbitmqctl`) fails there.
+            cwd="/tmp",
             stdout=subprocess.PIPE,
             text=True,
             start_new_session=True,
@@ -2494,13 +2503,15 @@ class BootedMachine(SharedKernelMachine):
         self.log("a booted machine cannot shut down")
 
 
-class RewindPeerMachine(BaseMachine):
+class RewindPeerMachine(JournalConsoleMachine):
     """
     A handle to a machine in another VM of the same Rewind VM run. The
     driver runs in the VM of the first machine. It sends the commands to a
     root shell on a TCP port of the other machine, with the protocol of the
-    backdoor of a QEMU machine. The machine cannot start or stop: it is up
-    while the driver runs.
+    backdoor of a QEMU machine. The machine boots with the run, but the
+    `rewind-start` service stops the boot before `sysinit.target` until
+    `start()` releases it. Thus the test script starts the machines in its
+    own order, as with QEMU. The machine cannot stop.
     """
 
     def __init__(
@@ -2512,6 +2523,7 @@ class RewindPeerMachine(BaseMachine):
         tmp_dir: Path,
         logger: AbstractLogger,
         callbacks: list[Callable] | None = None,
+        register_command: str | None = None,
     ):
         super().__init__(
             out_dir=out_dir,
@@ -2523,8 +2535,10 @@ class RewindPeerMachine(BaseMachine):
         )
         self.address = address
         self.port = port
+        self.register_command = register_command
         self.shell: socket.socket | None = None
         self.connected = False
+        self.started = False
 
     # The shell protocol is the protocol of a QEMU machine.
     _shell_command = staticmethod(QemuMachine._shell_command)
@@ -2533,7 +2547,31 @@ class RewindPeerMachine(BaseMachine):
     )
 
     def start(self) -> None:
+        """
+        Release the boot of the machine, and wait for `basic.target`, as
+        the backdoor of a QEMU machine does.
+        """
         self.connect()
+        if self.started:
+            return
+        self.started = True
+        with self.nested("starting"):
+            # The boot is stopped before `sysinit.target`, thus before
+            # `nix-daemon`. A QEMU machine does this in the
+            # `register-nix-paths` service.
+            if self.register_command is not None:
+                rc, output = self._run(self.register_command)
+                if rc != 0:
+                    raise MachineError(
+                        f"{self.name}: cannot register the store paths: {output}"
+                    )
+            self._run(
+                "until [ -p /run/rewind-start ]; do sleep 0.1; done;"
+                " echo start > /run/rewind-start"
+            )
+            rc, output = self._run("systemctl start basic.target")
+            if rc != 0:
+                raise MachineError(f"{self.name}: basic.target did not start: {output}")
 
     def connect(self) -> None:
         """Wait until the root shell of the machine accepts commands."""
@@ -2571,7 +2609,7 @@ class RewindPeerMachine(BaseMachine):
             self.log(f"connected to the root shell ({time.monotonic() - tic:.2f} s)")
 
     def is_up(self) -> bool:
-        return self.connected
+        return self.started
 
     def requires_sync(self) -> bool:
         # The driver does not keep a disk of the machine after the test.
@@ -2584,6 +2622,18 @@ class RewindPeerMachine(BaseMachine):
         check_output: bool = True,
         timeout: dt.timedelta | None = dt.timedelta(minutes=15),
     ) -> tuple[int, str]:
+        # As with QEMU, a command starts the machine.
+        self.start()
+        return self._run(command, check_return, check_output, timeout)
+
+    def _run(
+        self,
+        command: str,
+        check_return: bool = True,
+        check_output: bool = True,
+        timeout: dt.timedelta | None = dt.timedelta(minutes=15),
+    ) -> tuple[int, str]:
+        """Run a command in the root shell, also before `start()`."""
         self.connect()
 
         assert self.shell
