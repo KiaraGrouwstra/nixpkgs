@@ -243,6 +243,20 @@ let
       '';
     };
 
+    rewindvmClock = mkOption {
+      type = types.enum [
+        "branches"
+        "exits"
+      ];
+      default = "exits";
+      description = ''
+        What moves the clock of NixOS tests that run in Rewind VM, in addition to exits.
+        This is the default of the test option `rewind.vm.clock`.
+        With `"branches"`, a test builds only on a builder with the system feature `rewind-branches`.
+        Nix cannot read the system features of the builder during the evaluation, thus set this option to `"branches"` when the builders have this feature.
+      '';
+    };
+
     allowAliases = mkOption {
       type = types.bool;
       default = true;
