@@ -85,6 +85,10 @@ def ensure_vlan_bridge(
             if not bridge_path.exists():
                 logger.info("creating bridge %s", bridge_name)
                 run_ip("link", "add", bridge_name, "type", "bridge")
+                if not addresses:
+                    # Without addresses, the bridge also gets no IPv6
+                    # link-local address.
+                    run_ip("link", "set", bridge_name, "addrgenmode", "none")
                 run_ip("link", "set", bridge_name, "up")
                 if addresses:
                     run_ip("addr", "add", ipv4_addr, "dev", bridge_name)
@@ -158,6 +162,8 @@ def mk_veth(
         )
         try:
             run_ip("link", "set", host_intf_name, "master", bridge_name)
+            if not bridge_addresses:
+                run_ip("link", "set", host_intf_name, "addrgenmode", "none")
             run_ip("link", "set", host_intf_name, "up")
             yield
         finally:
