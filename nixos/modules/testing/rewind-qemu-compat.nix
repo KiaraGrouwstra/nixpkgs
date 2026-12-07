@@ -81,6 +81,9 @@ let
   # Rewind VM boots the kernel directly, and a machine has no block
   # devices. A test that sets one of these options needs a boot loader, a
   # disk or firmware, thus it cannot run. These options give an error.
+  # `useEFIBoot` is not here: without `useBootLoader`, QEMU boots the kernel
+  # directly with UEFI firmware, and a test that does not read the firmware
+  # can run.
   needsQemu = [
     [ "bios" ]
     [ "bootPartition" ]
@@ -93,7 +96,6 @@ let
     [ "qemu" "drives" ]
     [ "useBIOSBoot" ]
     [ "useBootLoader" ]
-    [ "useEFIBoot" ]
   ];
   errorPaths = lib.filter (path: lib.elem path needsQemu) setPaths;
   warningPaths = lib.filter (path: !lib.elem path needsQemu) setPaths;
