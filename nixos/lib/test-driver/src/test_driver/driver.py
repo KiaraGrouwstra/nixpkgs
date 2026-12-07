@@ -47,6 +47,9 @@ class RewindPeerConfiguration(BaseModel):
     name: str
     address: str
     port: int
+    # A command that registers the closure of the system in the Nix
+    # database of the machine, or `None` if the machine has no Nix.
+    register_command: str | None = None
 
 
 class DriverConfiguration(BaseModel):
@@ -266,6 +269,7 @@ class Driver:
                 name=name,
                 address=peer_config.address,
                 port=peer_config.port,
+                register_command=peer_config.register_command,
                 tmp_dir=tmp_dir,
                 logger=self.logger,
                 callbacks=[self.check_polling_conditions],

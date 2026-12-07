@@ -205,7 +205,10 @@ let
             "A machine in `rewindvms` runs the kernel of Rewind VM, thus `boot.kernelPackages` has no effect. A feature that needs this kernel works only if the kernel of Rewind VM has it."
           ++
             lib.optional (config.boot.kernelModules != [ ])
-              "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in.";
+              "A machine in `rewindvms` cannot load kernel modules, because the kernel of Rewind VM has none. The system starts without these modules: ${lib.concatStringsSep ", " config.boot.kernelModules}. A feature that needs one of them works only if the kernel of Rewind VM has it built in."
+          ++
+            lib.optional (config.boot.extraModulePackages != [ ])
+              "A machine in `rewindvms` cannot load kernel modules, thus `boot.extraModulePackages` has no effect: ${lib.concatMapStringsSep ", " lib.getName config.boot.extraModulePackages}. A feature that needs one of these modules does not work.";
       }
     )
     ../../modules/testing/rewind-qemu-compat.nix
@@ -229,6 +232,17 @@ let
           config.networking.useDHCP
           || options.networking.useDHCP.highestPrio >= (lib.mkDefault null).priority;
         interfaces = lib.attrValues config.virtualisation.allInterfaces;
+        # Services start at about one second of virtual time, while the
+        # link-local address of an interface is still tentative (DAD). A
+        # service that binds this address (for example `ntpd`) fails with
+        # `EADDRNOTAVAIL`. In QEMU, the boot takes longer than DAD. The
+        # test network has no duplicate addresses, thus disable DAD before
+        # the interface comes up.
+        noDad = name: ''
+          if [ -e /proc/sys/net/ipv6/conf/${name}/accept_dad ]; then
+            echo 0 > /proc/sys/net/ipv6/conf/${name}/accept_dad
+          fi
+        '';
         vlans = lib.unique (map (i: i.vlan) interfaces);
         inherit (config.virtualisation.rewind)
           role
@@ -302,6 +316,72 @@ let
             "net.bridge.bridge-nf-call-ip6tables"
           ] (_: lib.mkDefault 0)
         );
+        # Like the udev rule of `networking.tempAddresses`, and like
+        # `nspawn-ipv6-tempaddr` in a container. The systemd module removes
+        # `systemd-udev-trigger.service` from a container, thus udev does not
+        # apply the rule to the interfaces. The interfaces exist before
+        # `systemd-sysctl` sets the default value, so that the default value
+        # does not apply to them. `rewind-vlans` gives the interfaces their
+        # names, maybe after `systemd-sysctl` sets the value of each
+        # interface in `networking.interfaces`, thus this unit also sets that
+        # value.
+        systemd.services.rewind-ipv6-tempaddr = lib.mkIf (!config.systemd.network.enable) {
+          description = "Set use_tempaddr on the interfaces of the test";
+          wantedBy = [ "sysinit.target" ];
+          after = [
+            "rewind-vlans.service"
+            "systemd-sysctl.service"
+          ];
+          before = [
+            "sysinit.target"
+            "network-pre.target"
+          ];
+          unitConfig.DefaultDependencies = false;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            [ -e /proc/sys/net/ipv6/conf/default/use_tempaddr ] || exit 0
+            value=$(cat /proc/sys/net/ipv6/conf/default/use_tempaddr)
+            for dir in /proc/sys/net/ipv6/conf/*; do
+              case "''${dir##*/}" in
+                all | default) ;;
+                *) echo "$value" > "$dir/use_tempaddr" ;;
+              esac
+            done
+          ''
+          + lib.concatMapStrings (
+            i:
+            let
+              dir = "/proc/sys/net/ipv6/conf/${lib.replaceStrings [ "." ] [ "/" ] i.name}";
+              value =
+                {
+                  disabled = "0";
+                  enabled = "1";
+                  default = "2";
+                }
+                .${i.tempAddress};
+            in
+            ''
+              if [ -e ${lib.escapeShellArg dir} ]; then
+                echo ${value} > ${lib.escapeShellArg "${dir}/use_tempaddr"}
+              fi
+            ''
+          ) (lib.attrValues config.networking.interfaces)
+          # `rewind-vlans` adds the SLAAC address of eth0 before this unit
+          # sets `use_tempaddr`, thus the kernel did not make a temporary
+          # address. A change of the address makes it do this again.
+          + ''
+            if ip -6 addr show dev eth0 2>/dev/null | grep -q 'fec0::5054:ff:fe12:3456/64'; then
+              ip -6 addr change fec0::5054:ff:fe12:3456/64 dev eth0 mngtmpaddr
+            fi
+          '';
+          path = [
+            pkgs.iproute2
+            pkgs.gnugrep
+          ];
+        };
         systemd.services.rewind-vlans = {
           description = "Connect the interfaces of the test to their VLANs";
           wantedBy = [ "sysinit.target" ];
@@ -345,35 +425,48 @@ let
               lib.imap1 (n: i: findNic (mac i) i.name "rewind-nic${toString n}") interfaces
               ++ lib.imap1 (n: i: ''
                 ip link set rewind-nic${toString n} name ${lib.escapeShellArg i.name}
+                ${noDad (lib.escapeShellArg i.name)}
                 ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
               '') interfaces
             )
             ++ lib.optional (!config.networking.usePredictableInterfaceNames) ''
               ip link add eth0 address 52:54:00:12:34:56 type dummy
+              ${noDad "eth0"}
               ip link set eth0 up
               ${lib.optionalString qemuUsesDHCP ''
                 ip addr add 10.0.2.15/24 dev eth0
                 ip route add default via 10.0.2.2 dev eth0
               ''}
               ${lib.optionalString (qemuUsesDHCP && config.networking.enableIPv6) ''
+                # The user-mode network of QEMU announces the prefix
+                # fec0::/64, thus eth0 has a SLAAC address, and a temporary
+                # address when `use_tempaddr` is more than 0.
+                ip -6 addr add fec0::5054:ff:fe12:3456/64 dev eth0 mngtmpaddr
                 ip -6 route add default via fe80::2 dev eth0
               ''}
             ''
             ++ lib.optionals bridged (
               map (vlan: ''
                 # A container that starts before this service creates the
-                # bridge. The bridge has no addresses, see `bridge_addresses`
-                # in the test driver.
-                ip link add rewind-br${toString vlan} type bridge || true
+                # bridge. The bridge and its ports have no addresses, also no
+                # IPv6 link-local addresses, see `bridge_addresses` in the
+                # test driver. The VM is the machine, thus a service such as
+                # `ntpd` sees these interfaces.
+                if ip link add rewind-br${toString vlan} type bridge; then
+                  ip link set rewind-br${toString vlan} addrgenmode none
+                fi
                 ip link set rewind-br${toString vlan} up
               '') allVlans
               ++ lib.optionals (role != "only") (
                 map (vlan: ''
+                  ip link set rewind-nic${toString vlan} addrgenmode none
                   ip link set rewind-nic${toString vlan} master rewind-br${toString vlan} up
                 '') allVlans
               )
               ++ lib.imap1 (n: i: ''
                 ip link add ${lib.escapeShellArg i.name} address ${qemu-common.qemuNicMac i.vlan config.virtualisation.test.nodeNumber} type veth peer name rewind-veth${toString n}
+                ip link set rewind-veth${toString n} addrgenmode none
+                ${noDad (lib.escapeShellArg i.name)}
                 ip link set rewind-veth${toString n} master rewind-br${toString i.vlan} up
                 ${lib.optionalString qemuUsesDHCP "ip link set ${lib.escapeShellArg i.name} up"}
               '') interfaces
@@ -473,16 +566,47 @@ let
           # A peer has no `/dev/hvc0`: the backdoor is a root shell on a TCP
           # port. The protocol is the protocol of the backdoor of a QEMU node,
           # see `test-instrumentation.nix`. Each connection gets a new shell.
+          #
+          # A QEMU node does not boot before the test script starts it. A
+          # peer boots with the run, thus `rewind-start` stops the boot
+          # before `sysinit.target` until the driver starts the machine:
+          # the driver writes a line to the FIFO `/run/rewind-start`. The
+          # backdoor has no default dependencies, thus the driver can
+          # connect before `sysinit.target`.
           (lib.mkIf (cfg.role == "peer") {
+            systemd.services.rewind-start = {
+              description = "Wait until the test driver starts the machine";
+              wantedBy = [ "sysinit.target" ];
+              before = [ "sysinit.target" ];
+              after = [
+                "rewind-vlans.service"
+                "rewind-backdoor.socket"
+              ];
+              unitConfig.DefaultDependencies = false;
+              serviceConfig = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+                TimeoutStartSec = "infinity";
+              };
+              script = ''
+                rm -f /run/rewind-start
+                mkfifo -m 600 /run/rewind-start
+                read -r _ < /run/rewind-start
+              '';
+            };
             systemd.sockets.rewind-backdoor = {
               description = "Root shell of the test driver";
               wantedBy = [ "sockets.target" ];
+              before = [ "sockets.target" ];
+              # `rewind-vlans` adds the address.
+              after = [ "rewind-vlans.service" ];
+              unitConfig.DefaultDependencies = false;
               listenStreams = [ "${cfg.controlAddress}:${toString cfg.backdoorPort}" ];
-              # `rewind-vlans` adds the address before `sysinit.target`.
               socketConfig.Accept = true;
             };
             systemd.services."rewind-backdoor@" = {
               description = "Root shell of the test driver";
+              unitConfig.DefaultDependencies = false;
               serviceConfig = {
                 StandardInput = "socket";
                 StandardOutput = "socket";
@@ -500,6 +624,10 @@ let
                 fi
                 # A command must not start a pager.
                 export PAGER=
+                # Standard error goes to the journal, as it goes to the
+                # console of a QEMU node. A command can open `/dev/stderr`
+                # on a pipe, but not on the socket of the journal.
+                exec 2> >(exec cat >&2)
                 cd /tmp
                 # The driver waits for this line, see `RewindPeerMachine`.
                 echo "Spawning backdoor root shell..."
