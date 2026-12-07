@@ -274,6 +274,8 @@ import ./make-test-python.nix (
         pleroma.systemctl("restart pleroma.service")
         pleroma.wait_for_unit("pleroma.service")
         pleroma.succeed("provision-user")
+        pleroma.wait_for_unit("nginx.service")
+        client.wait_for_unit("multi-user.target")
         client.succeed("send-toot")
       '';
 
