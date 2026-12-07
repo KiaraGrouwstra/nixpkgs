@@ -61,6 +61,8 @@ let
       schedule ? 0,
       # What moves the clock of the VM in addition to exits: the branch
       # counter of the builder ("branches"), or nothing ("exits").
+      # "branches" builds only on a builder with the system feature
+      # `rewind-branches`, which has the performance counters in its sandbox.
       clock ? "branches",
       # The CPU of the VM: x86-64-v3 ("v3"), or v3 without ERMS and
       # PREFETCHW ("v3-compat"), which each v3 machine can show.
@@ -259,7 +261,8 @@ in
         requiredSystemFeatures = hostFeatures drv ++ [
           "kvm"
           "rewind-${machine.vendor}"
-        ];
+        ]
+        ++ lib.optional (machine.clock == "branches") "rewind-branches";
         ${if uidRangeAsked drv then "rewindSandbox" else null} = uidRange;
 
         rewindFlags = "${flagsOf machine} --vendor ${machine.vendor}";
