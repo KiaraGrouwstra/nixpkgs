@@ -272,12 +272,14 @@ in
               "branches"
               "exits"
             ];
-            default = "exits";
+            default = hostPkgs.config.rewindvmClock;
+            defaultText = lib.literalExpression "hostPkgs.config.rewindvmClock";
             description = ''
               What moves the clock of the VM in addition to exits: the branch counter of the builder (`"branches"`), or nothing (`"exits"`).
               `"exits"` needs no performance counter on the builder.
-              With `"exits"`, the clock stops while the VM runs without exits. Thus a program that spins until a time passes hangs the test.
-              `"branches"` needs the performance counters of the builder in the sandbox, see [Running tests in Rewind VM](#ssec-nixos-test-rewind).
+              With `"exits"`, the clock stops while the VM runs without exits. Thus a program that spins until a time passes hangs the test, and a program that measures time between two points with no exit between them can see no time pass.
+              `"branches"` needs the performance counters of the builder in the sandbox, and the test builds only on a builder with the system feature `rewind-branches`, see [Running tests in Rewind VM](#ssec-nixos-test-rewind).
+              The evaluation cannot find the system features of the builder, thus set this option, or the nixpkgs configuration option `rewindvmClock` for all tests.
             '';
           };
           mem = mkOption {
@@ -384,7 +386,9 @@ in
             }
             {
               assertion = lib.length (nodeOf m).vlans <= maxNics;
-              message = "`${n}` has ${toString (lib.length (nodeOf m).vlans - 1)} VLANs, but a VM of Rewind VM has at most ${toString maxNics} network devices, and one of them is on the VLAN that connects the driver to the machines.";
+              message = "`${n}` has ${
+                toString (lib.length (nodeOf m).vlans - 1)
+              } VLANs, but a VM of Rewind VM has at most ${toString maxNics} network devices, and one of them is on the VLAN that connects the driver to the machines.";
             }
           ]
         ) vmMachines
