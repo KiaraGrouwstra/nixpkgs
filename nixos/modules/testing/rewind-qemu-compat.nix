@@ -81,6 +81,27 @@ let
   ) (lib.collect lib.isList (mapLeaves (path: _: path)));
   showPath = path: "`virtualisation.${lib.concatStringsSep "." path}`";
 
+  # Rewind VM boots the kernel directly, and a machine has no block
+  # devices. A test that sets one of these options needs a boot loader, a
+  # disk or firmware, thus it cannot run. These options give an error.
+  needsQemu = [
+    [ "bios" ]
+    [ "bootPartition" ]
+    [ "directBoot" "enable" ]
+    [ "efi" "firmware" ]
+    [ "efi" "keepVariables" ]
+    [ "efi" "variables" ]
+    [ "emptyDiskImages" ]
+    [ "installBootLoader" ]
+    [ "qemu" "drives" ]
+    [ "tpm" "enable" ]
+    [ "useBIOSBoot" ]
+    [ "useBootLoader" ]
+    [ "useEFIBoot" ]
+  ];
+  errorPaths = lib.filter (path: lib.elem path needsQemu) setPaths;
+  warningPaths = lib.filter (path: !lib.elem path needsQemu) setPaths;
+
   # The kernel of Rewind VM has these file systems, and they need no
   # block device.
   networkFsTypes = [
@@ -106,7 +127,7 @@ in
           type = lib.types.anything;
           inherit default;
           visible = false;
-          description = "Has no effect, because Rewind VM has no QEMU. A value gives a warning.";
+          description = "Has no effect, because Rewind VM has no QEMU. A value gives a warning, or an error if the test cannot run without QEMU.";
         }
       ))
       {
@@ -129,7 +150,7 @@ in
         qemu.options = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
-          description = "Has no effect, because Rewind VM has no QEMU. A value gives a warning.";
+          description = "Has no effect, because Rewind VM has no QEMU. A value gives a warning, or an error if the test cannot run without QEMU.";
         };
         additionalPaths = lib.mkOption {
           type = lib.types.listOf lib.types.path;
@@ -155,13 +176,22 @@ in
     system.extraDependencies = cfg.additionalPaths;
     fileSystems = networkFileSystems;
 
+    assertions = [
+      {
+        assertion = errorPaths == [ ];
+        message = "A machine in Rewind VM boots without a boot loader or firmware, and has no block devices. Thus a test that sets these options cannot run in Rewind VM: ${
+          lib.concatMapStringsSep ", " showPath errorPaths
+        }";
+      }
+    ];
+
     warnings =
       lib.optional (cfg.qemu.options != [ ])
         "A machine in Rewind VM has no QEMU, thus `virtualisation.qemu.options` has no effect. The system starts without these options: ${lib.concatStringsSep " " cfg.qemu.options}"
       ++
-        lib.optional (setPaths != [ ])
+        lib.optional (warningPaths != [ ])
           "A machine in Rewind VM has no QEMU, thus these options have no effect: ${
-            lib.concatMapStringsSep ", " showPath setPaths
+            lib.concatMapStringsSep ", " showPath warningPaths
           }. A test that needs them can fail."
       ++
         lib.optional (otherFileSystems != { })
