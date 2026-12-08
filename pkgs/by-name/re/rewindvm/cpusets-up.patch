@@ -1,0 +1,38 @@
+Let a kernel without SMP have the cpuset controller.
+
+k3s and the kubelet need the cpuset controller of cgroup v2. With one CPU,
+a cpuset can only hold CPU 0, and the code of the controller has a branch
+for a kernel without SMP. That branch did not define
+`dl_rebuild_rd_accounting`, which the scheduler calls, so add an empty one.
+
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -764,7 +764,6 @@
+ 
+ config CPU_ISOLATION
+ 	bool "CPU isolation"
+-	depends on SMP
+ 	default y
+ 	help
+ 	  Make sure that CPUs running critical tasks are not disturbed by
+@@ -1299,7 +1298,6 @@
+ 
+ config CPUSETS
+ 	bool "Cpuset controller"
+-	depends on SMP
+ 	select UNION_FIND
+ 	select CPU_ISOLATION
+ 	help
+--- a/kernel/cgroup/cpuset.c
++++ b/kernel/cgroup/cpuset.c
+@@ -1015,6 +1015,10 @@
+ 	partition_sched_domains(ndoms, doms, attr);
+ }
+ #else /* !CONFIG_SMP */
++void dl_rebuild_rd_accounting(void)
++{
++}
++
+ void rebuild_sched_domains_locked(void)
+ {
+ }

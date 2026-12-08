@@ -39,7 +39,9 @@ let
     "rewind-time"
     "rewind-cpus"
     "rewind-net"
-  ];
+  ]
+  # Not from rewindvm: for `nixos-tests.config`.
+  ++ [ ./cpusets-up.patch ];
 
   # The config of rewindvm, then `nixos-tests.config`. Remove from the
   # config of rewindvm each symbol that the fragment sets again, so that
