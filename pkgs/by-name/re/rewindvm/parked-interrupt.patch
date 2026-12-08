@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: cinereal <cinereal@riseup.net>
+Date: Tue, 8 Dec 2026 19:13:19 +0100
+Subject: [PATCH 2/2] Run a parked machine again when it takes an interrupt
+
+A machine in a cluster parks at its horizon when the guest says that
+it is idle. On the same exit, the quantum can move `now` past the
+deadline of the guest's timer. The timer interrupt is then injected and
+taken, and the deadline becomes `None`. Before, the machine stayed
+parked, thus `Member::turn` gave `Idle` with no deadline, and the
+cluster did not run the machine again. A k3s test stopped this way at
+138 s.
+
+Now an interrupt that the guest takes clears `parked`, as it clears
+`idle`.
+
+Signed-off-by: cinereal <cinereal@riseup.net>
+Assisted-by: Claude:claude-fable-5-2
+---
+ crates/rewind-vmm/src/lib.rs | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/crates/rewind-vmm/src/lib.rs b/crates/rewind-vmm/src/lib.rs
+index 3fbc2f7..4d81938 100644
+--- a/crates/rewind-vmm/src/lib.rs
++++ b/crates/rewind-vmm/src/lib.rs
+@@ -1491,6 +1491,12 @@ impl Machine {
+             // An interrupt the APIC holds wakes a guest that said it was
+             // idle: it is taken right after the idle exit's port write.
+             self.dev.idle = false;
++            // The same holds for a guest parked at its horizon. The exit
++            // that parks the guest can also take its timer, which clears
++            // the deadline. A parked machine with no deadline and no frame
++            // never runs again, thus the cluster stalls while the guest
++            // has an interrupt to take.
++            self.dev.parked = false;
+         }
+         Ok(taken)
+     }
