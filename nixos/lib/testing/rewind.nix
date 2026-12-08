@@ -282,6 +282,16 @@ in
               The evaluation cannot find the system features of the builder, thus set this option, or the nixpkgs configuration option `rewindvmClock` for all tests.
             '';
           };
+          preempt = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether to stop a vCPU at a branch count, also when it runs without exits (`--experimental-preempt`).
+              Without this, a vCPU that spins in a loop with no exits holds the scheduler, and the other vCPUs and nodes do not run. For example, the Go runtime of k3s spins in this manner.
+              Needs `clock = "branches"`.
+              With this, the hardware breakpoints and single steps of the guest do not work: Rewind VM gets each debug exception.
+            '';
+          };
           mem = mkOption {
             type = types.ints.positive;
             default =

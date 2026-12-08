@@ -64,6 +64,11 @@ let
       # "branches" builds only on a builder with the system feature
       # `rewind-branches`, which has the performance counters in its sandbox.
       clock ? "branches",
+      # Whether the VM can be interrupted while it computes without exits,
+      # at the branch count of its timer. Needs `clock = "branches"`.
+      # Experimental: the VM steps one instruction at a time near the
+      # timer, which a guest can see in its trap flag.
+      preempt ? false,
       # The CPU of the VM: x86-64-v3 ("v3"), or v3 without ERMS and
       # PREFETCHW ("v3-compat"), which each v3 machine can show.
       cpu ? "v3-compat",
@@ -81,6 +86,7 @@ let
       "branches"
       "exits"
     ];
+    assert lib.assertMsg (preempt -> clock == "branches") "rewind: preempt needs clock = \"branches\"";
     assert lib.assertOneOf "cpu" cpu [
       "v3"
       "v3-compat"
@@ -92,6 +98,7 @@ let
         seed
         schedule
         clock
+        preempt
         cpu
         vendor
         cores
@@ -171,15 +178,20 @@ let
   # a change of a default in `rewind` changes no build.
   flagsOf =
     machine:
-    lib.concatStringsSep " " [
-      "--epoch ${toString machine.epoch}"
-      "--seed ${toString machine.seed}"
-      "--schedule ${toString machine.schedule}"
-      "--cpu ${machine.cpu}"
-      "--clock ${machine.clock}"
-      "--cores ${toString machine.cores}"
-      "--mem ${toString machine.mem}"
-    ];
+    lib.concatStringsSep " " (
+      [
+        "--epoch ${toString machine.epoch}"
+        "--seed ${toString machine.seed}"
+        "--schedule ${toString machine.schedule}"
+        "--cpu ${machine.cpu}"
+        "--clock ${machine.clock}"
+      ]
+      ++ lib.optional machine.preempt "--experimental-preempt"
+      ++ [
+        "--cores ${toString machine.cores}"
+        "--mem ${toString machine.mem}"
+      ]
+    );
 in
 {
   inherit vendors;
@@ -258,11 +270,13 @@ in
         ]
         ++ (drv.drvAttrs.args or [ ]);
 
-        requiredSystemFeatures = hostFeatures drv ++ [
-          "kvm"
-          "rewind-${machine.vendor}"
-        ]
-        ++ lib.optional (machine.clock == "branches") "rewind-branches";
+        requiredSystemFeatures =
+          hostFeatures drv
+          ++ [
+            "kvm"
+            "rewind-${machine.vendor}"
+          ]
+          ++ lib.optional (machine.clock == "branches") "rewind-branches";
         ${if uidRangeAsked drv then "rewindSandbox" else null} = uidRange;
 
         rewindFlags = "${flagsOf machine} --vendor ${machine.vendor}";
