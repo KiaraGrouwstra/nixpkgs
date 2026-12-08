@@ -224,6 +224,41 @@ in
         TimeoutStartSec = 60;
       };
     };
+
+    # Rewind VM hides the TSC in CPUID, thus the kernel does not show
+    # `cpu MHz` in `/proc/cpuinfo`. The kubelet of k3s (cadvisor) reads the
+    # clock speed from this line, and stops when it does not find it. This
+    # unit makes a copy of `/proc/cpuinfo` with the line, and k3s reads the
+    # copy.
+    systemd.services.rewind-cpuinfo = lib.mkIf (config.services.k3s.enable or false) {
+      description = "Copy of /proc/cpuinfo with cpu MHz";
+      before = [ "k3s.service" ];
+      requiredBy = [ "k3s.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        ${lib.getExe pkgs.gnused} '/^model name/a cpu MHz\t\t: 1000.000' /proc/cpuinfo > /run/rewind-cpuinfo
+      '';
+    };
+    systemd.services.k3s.serviceConfig.BindReadOnlyPaths =
+      lib.mkIf (config.services.k3s.enable or false)
+        [ "/run/rewind-cpuinfo:/proc/cpuinfo" ];
+    # The root file system of the machine is the initramfs (`rootfs`), which
+    # has no block device. The kubelet stops when it cannot find the device
+    # of the root file system, unless local storage capacity isolation is
+    # off.
+    # The kernel of Rewind VM has no CFS bandwidth control, thus the cgroups
+    # have no `cpu.max`. runc cannot start a container with a CPU limit,
+    # unless the kubelet does not set a CPU quota.
+    services.k3s = lib.mkIf (config.services.k3s.enable or false) {
+      extraKubeletConfig = {
+        localStorageCapacityIsolation = false;
+        cpuCFSQuota = false;
+      };
+    };
+
     fileSystems = networkFileSystems;
 
     assertions = [
