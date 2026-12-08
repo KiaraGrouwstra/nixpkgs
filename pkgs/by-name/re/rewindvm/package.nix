@@ -42,6 +42,16 @@ rustPlatform.buildRustPackage (finalAttrs: {
   version = "0.19.0-unstable-2026-12-06";
   inherit src;
 
+  # Not yet in rewindvm.
+  patches = [
+    # Under `--experimental-preempt`, KVM traps each #DB, so TF that a single
+    # step leaves in a saved RFLAGS does not reach guest user space as SIGTRAP.
+    ./preempt-stray-db.patch
+    # A machine of a cluster that is parked at its horizon runs again when
+    # it takes an interrupt. Before, the cluster could stall.
+    ./parked-interrupt.patch
+  ];
+
   cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";
 
   cargoBuildFlags = [
