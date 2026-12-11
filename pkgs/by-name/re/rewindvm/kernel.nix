@@ -40,10 +40,11 @@ let
     "rewind-cpus"
     "rewind-net"
   ]
-  # Not from rewindvm: for `nixos-tests.config`, and for pods with a user
-  # namespace.
+  # Not from rewindvm: for `nixos-tests.config`, for the kubelet, and for
+  # pods with a user namespace.
   ++ [
     ./cpusets-up.patch
+    ./cpuinfo-mhz.patch
     ./rootfs-idmap.patch
   ];
 

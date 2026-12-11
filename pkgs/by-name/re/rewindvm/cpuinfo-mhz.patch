@@ -1,0 +1,21 @@
+Show a clock speed in `/proc/cpuinfo`.
+
+The kernel shows `cpu MHz` only for a CPU with a TSC, and Rewind VM hides
+the TSC. The kubelet reads the clock speed from this line, and stops when
+it does not find it. A bind mount over `/proc/cpuinfo` is not an
+alternative: below it, a user namespace cannot mount a new `/proc`. The
+value is a constant, so that each run reads the same one.
+
+--- a/arch/x86/kernel/cpu/proc.c
++++ b/arch/x86/kernel/cpu/proc.c
+@@ -108,6 +108,10 @@
+ 		else
+ 			seq_printf(m, "cpu MHz\t\t: %u.%03u\n", freq / 1000, (freq % 1000));
+ 	}
++#ifdef CONFIG_REWIND_GUEST
++	else
++		seq_puts(m, "cpu MHz\t\t: 1000.000\n");
++#endif
+ 
+ 	/* Cache size */
+ 	if (c->x86_cache_size)
