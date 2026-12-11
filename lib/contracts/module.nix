@@ -148,15 +148,16 @@ in
                       such as `request` or `response`.
 
                       Each entry has the options `request` and `response` of the interface of `${contractName}`.
-                      A consumer sets only the `request`.
-                      The `response` comes from the provider, through `results`.
+                      A consumer can set an entry to its full contract option, or set only the `request`.
+                      The routing reads only the `request` of an entry.
+                      Read the `response` of the provider from `results`, and not from `want`.
 
                       **Example:**
 
                       ```nix
                       contracts.${contractName}.want."<consumer>" = {
-                        "<option>" = { inherit (config.services."<consumer>"."<option>") request; };
-                        "<group>"."<option>" = { inherit (config.services."<consumer>"."<group>"."<option>") request; };
+                        "<option>" = config.services."<consumer>"."<option>";
+                        "<group>"."<option>" = config.services."<consumer>"."<group>"."<option>";
                       };
                       ```
                     '';

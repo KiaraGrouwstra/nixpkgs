@@ -516,6 +516,15 @@ STRICT_EVAL=1 checkConfigOutput '^\["contracts.number.want.app.x.request: The op
 checkConfigOutput '^8$' config.contracts.number.results.forward.old.value ./contracts-request-alias.nix
 checkConfigOutput '^4$' config.contracts.number.results.forward.new.value ./contracts-request-alias.nix
 
+# contracts: a consumer sends its full contract options to `want`, and the routing reads only the `request`
+checkConfigOutput '^6$' config.consumer.routed.response.value ./contracts-forward-instance.nix
+checkConfigOutput '^8$' config.consumer.alias.response.value ./contracts-forward-instance.nix
+checkConfigOutput '^100$' config.consumer.manual.response.value ./contracts-forward-instance.nix
+checkConfigOutput '^2$' config.contracts.number.results.app.manual.value ./contracts-forward-instance.nix
+checkConfigOutput '^"alias,manual,routed"$' config.wantedNames ./contracts-forward-instance.nix
+checkConfigOutput '^"request"$' config.providerEntryNames ./contracts-forward-instance.nix
+STRICT_EVAL=1 checkConfigOutput '^\["contracts.number.want.app.alias.request: The option .oldValue. defined in [^"]*contracts-forward-instance.nix. has been renamed to .value.."\]$' config.contracts.number.warnings ./contracts-forward-instance.nix
+
 # contracts: rename a contract type, and send the requests of the old name to the provider of the new name
 checkConfigOutput '^6$' config.contracts.number.results.old.x.value ./contracts-type-rename.nix
 checkConfigOutput '^2$' config.contracts.count.results.new.x.value ./contracts-type-rename.nix

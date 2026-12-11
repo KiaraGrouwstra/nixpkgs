@@ -271,7 +271,8 @@ Example, a provider with the provider option at `services.bar.secrets.files`:
 }
 ```
 
-A consumer module sends the `request` of its options to `want`.
+A consumer module sends its contract options to `want`.
+The routing reads only the `request` of each entry, thus the `response` of the option can come from `results`.
 Example, a simplified version of the consumer option `services.stash.passwordSecret`:
 
 ```nix
@@ -286,9 +287,7 @@ in
     };
   };
 
-  config.contracts.fileSecrets.want.stash.passwordSecret = {
-    inherit (cfg.passwordSecret) request;
-  };
+  config.contracts.fileSecrets.want.stash.passwordSecret = cfg.passwordSecret;
 }
 ```
 
@@ -401,7 +400,7 @@ For example, to rename the option `request.oldValue` to `request.value`:
 
 The paths are relative to `request`.
 Consumers can then set the old name or the new name.
-The value of `request` has only the options of `interface`, thus a consumer can forward its `request` to `want`.
+The value of `request` has only the options of `interface`, thus a consumer can send its contract option to `want`.
 Providers get only the options of `interface`, and the `request` in `results` also has only these options.
 
 When a consumer sets the old name, the warning goes to `contracts.<type>.warnings`.

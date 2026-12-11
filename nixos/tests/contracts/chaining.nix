@@ -71,9 +71,7 @@ in
           };
         };
 
-        contracts.databaseConnection.want.webapp.db = {
-          inherit (config.services.webapp.db) request;
-        };
+        contracts.databaseConnection.want.webapp.db = config.services.webapp.db;
         services.webapp.db.response = config.contracts.databaseConnection.results.webapp.db;
         environment.etc."webapp/connection".text = config.services.webapp.db.response.connectionString;
 
