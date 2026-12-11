@@ -6,6 +6,7 @@
   installShellFiles,
   nixosTests,
   stdenv,
+  testers,
   versionCheckHook,
 }:
 
@@ -44,9 +45,14 @@ buildGo127Module (finalAttrs: {
   '';
 
   passthru = {
+    security = import ./security.nix;
     tests = {
       local-relay = callPackage ./test-local-relay.nix { };
       inherit (nixosTests) croc;
+      systemd-security = testers.systemdSecurity {
+        unit = nixosTests.croc.nodes.relay.systemd.units."croc.service".unit;
+        maxExposure = 1.1;
+      };
     };
   };
 
