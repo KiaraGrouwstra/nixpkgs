@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
@@ -36,70 +37,43 @@ in
     systemd.services.croc = {
       after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
-        ExecStart = "${pkgs.croc}/bin/croc --pass '${cfg.pass}' ${lib.optionalString cfg.debug "--debug"} relay --ports ${
-          lib.concatMapStringsSep "," toString cfg.ports
-        }";
-        # The following options are only for optimizing:
-        # systemd-analyze security croc
-        AmbientCapabilities = "";
-        CapabilityBoundingSet = "";
-        DynamicUser = true;
-        # ProtectClock= adds DeviceAllow=char-rtc r
-        DeviceAllow = "";
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
-        MountAPIVFS = true;
-        NoNewPrivileges = true;
-        PrivateDevices = true;
-        PrivateMounts = true;
-        PrivateNetwork = lib.mkDefault false;
-        PrivateTmp = true;
-        PrivateUsers = true;
-        ProcSubset = "pid";
-        ProtectClock = true;
-        ProtectControlGroups = true;
-        ProtectHome = true;
-        ProtectHostname = true;
-        ProtectKernelLogs = true;
-        ProtectKernelModules = true;
-        ProtectKernelTunables = true;
-        ProtectProc = "invisible";
-        ProtectSystem = "strict";
-        RemoveIPC = true;
-        RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-        ];
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        RestrictSUIDSGID = true;
-        RootDirectory = rootDir;
-        # Avoid mounting rootDir in the own rootDir of ExecStart='s mount namespace.
-        InaccessiblePaths = [ "-+${rootDir}" ];
-        BindReadOnlyPaths = [
-          builtins.storeDir
-        ]
-        ++ lib.optional (types.path.check cfg.pass) cfg.pass;
-        # This is for BindReadOnlyPaths=
-        # to allow traversal of directories they create in RootDirectory=.
-        UMask = "0066";
-        # Create rootDir in the host's mount namespace.
-        RuntimeDirectory = [ (baseNameOf rootDir) ];
-        RuntimeDirectoryMode = "700";
-        SystemCallFilter = [
-          "@system-service"
-          "~@aio"
-          "~@keyring"
-          "~@memlock"
-          "~@privileged"
-          "~@setuid"
-          "~@sync"
-          "~@timer"
-        ];
-        SystemCallArchitectures = "native";
-        SystemCallErrorNumber = "EPERM";
-      };
+      serviceConfig = lib.mkMerge [
+        (utils.systemdUtils.lib.securitySettings {
+          inherit (pkgs.croc) security;
+          inherit (config.security) allowUserNamespaces;
+        })
+        {
+          ExecStart = "${pkgs.croc}/bin/croc --pass '${cfg.pass}' ${lib.optionalString cfg.debug "--debug"} relay --ports ${
+            lib.concatMapStringsSep "," toString cfg.ports
+          }";
+          MountAPIVFS = true;
+          PrivateMounts = true;
+          RootDirectory = rootDir;
+          # Avoid mounting rootDir in the own rootDir of ExecStart='s mount namespace.
+          InaccessiblePaths = [ "-+${rootDir}" ];
+          BindReadOnlyPaths = [
+            builtins.storeDir
+          ]
+          ++ lib.optional (types.path.check cfg.pass) cfg.pass;
+          # This is for BindReadOnlyPaths=
+          # to allow traversal of directories they create in RootDirectory=.
+          UMask = "0066";
+          # Create rootDir in the host's mount namespace.
+          RuntimeDirectory = [ (baseNameOf rootDir) ];
+          # The relay does not use these system calls. These entries come after
+          # the entries of `securitySettings`, which allow some calls of
+          # `@privileged` again.
+          SystemCallFilter = lib.mkOrder 1600 [
+            "~@aio"
+            "~@keyring"
+            "~@memlock"
+            "~@privileged"
+            "~@setuid"
+            "~@sync"
+            "~@timer"
+          ];
+        }
+      ];
     };
 
     networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall cfg.ports;
