@@ -42,5 +42,11 @@
     b.succeed("mkdir /root/idmapped")
     b.succeed("mount --bind -o X-mount.idmap=b:0:100000:65536 /root/copied /root/idmapped")
     b.succeed("test $(stat -c %u:%g /root/idmapped/big) = 100000:100000")
+
+    # The kubelet reads the clock speed. The line must come from the kernel:
+    # with a mount over a file in `/proc`, a pod with a user namespace cannot
+    # mount its own `/proc`.
+    b.succeed("grep -E '^cpu MHz\\s*: [0-9]+\\.[0-9]+$' /proc/cpuinfo")
+    b.succeed("unshare --user --map-root-user --pid --fork --mount --mount-proc true")
   '';
 }
