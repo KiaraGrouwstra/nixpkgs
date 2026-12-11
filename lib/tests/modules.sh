@@ -928,6 +928,17 @@ checkConfigOutput '^12$' config.contracts.wantForwarding.results.consumer.instan
 # contracts: mkContract propagates request option defaults via extendSubmodule
 checkConfigOutput '^42$' config.result ./contracts-mkcontract.nix
 
+# contracts: a consumer sends its full options to `want`, and sets the default of each `result` from `results`
+checkConfigOutput '^6$' config.consumer.routed.result.value ./contracts-result-default.nix
+# a partial definition of an option keeps the default `result`
+checkConfigOutput '^43$' config.consumer.partial.result.value ./contracts-result-default.nix
+# a `result` that the user defines replaces the default, with and without a provider
+checkConfigOutput '^100$' config.consumer.manual.result.value ./contracts-result-default.nix
+checkConfigOutput '^100$' config.consumer.unrouted.result.value ./contracts-result-default.nix
+checkConfigError 'contracts\.number: an instance is .want.ed but routed to no provider' config.consumer.noProvider.result.value ./contracts-result-default.nix
+# a consumer whose options all have a path or `null` sends no request to the default provider
+STRICT_EVAL=1 checkConfigOutput '^{}$' config.increment ./contracts-result-default.nix ./contracts-result-default-no-request.nix
+
 # contracts: varying nesting depths in want (flat, grouped, deeply nested)
 checkConfigOutput '^2$' config.contracts.arithmetic.results.myapp.simple.value ./contracts-nesting-consumer.nix
 checkConfigOutput '^11$' config.contracts.arithmetic.results.myapp.db.primary.value ./contracts-nesting-consumer.nix

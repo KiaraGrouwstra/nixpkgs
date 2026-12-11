@@ -422,7 +422,6 @@ in
                       { lib, ... }:
                       let
                         inherit (lib.contracts) ${contractName};
-                        inherit (config.contracts.${contractName}.results."<consumer>") <instance>;
                       in
                       {
                         options = {
@@ -437,11 +436,13 @@ in
                               services."<provider>".${contractName}."<consumer>"."<instance>"."<attr>" = ...;
                               ```
                             ${"'"}';
-                            default.result = <instance>;
-                            defaultText = lib.literalExpression ${"'"}'
-                              { result = config.contracts.${contractName}.results."<consumer>"."<instance>"; }
-                            ${"'"}';
+                            default = { };
                             type = ${contractName}.mkContract {
+                              # The user can define a part of the option, and this default stays.
+                              result."<attr>" = {
+                                default = config.contracts.${contractName}.results."<consumer>"."<instance>"."<attr>";
+                                defaultText = lib.literalExpression "config.contracts.${contractName}.results.\"<consumer>\".\"<instance>\".\"<attr>\"";
+                              };
                               request = {
                                 # "<attr>".default = ...;
                               };
@@ -555,7 +556,6 @@ in
                       { lib, config, ... }:
                       let
                         inherit (lib.contracts) ${contractName};
-                        inherit (config.contracts.${contractName}.results."<consumer>") <option>;
                       in
                       {
                         options.services."<consumer>"."<option>" = lib.mkOption {
@@ -569,11 +569,13 @@ in
                             services."<provider>".${contractName}."<consumer>"."<option>"."<attr>" = ...;
                             ```
                           ${"'"}';
-                          default.result = <option>;
-                          defaultText = lib.literalExpression ${"'"}'
-                            { result = config.contracts.${contractName}.results."<consumer>"."<option>"; }
-                          ${"'"}';
+                          default = { };
                           type = ${contractName}.mkContract {
+                            # The user can define a part of the option, and this default stays.
+                            result."<attr>" = {
+                              default = config.contracts.${contractName}.results."<consumer>"."<option>"."<attr>";
+                              defaultText = lib.literalExpression "config.contracts.${contractName}.results.\"<consumer>\".\"<option>\".\"<attr>\"";
+                            };
                             request = {
                               # "<attr>".default = ...;
                             };

@@ -18,7 +18,6 @@ let
     types
     ;
   inherit (contracts) fileSecrets;
-  inherit (config.contracts.fileSecrets.results.stash) jwtSecretKey sessionStoreKey;
 
   cfg = config.services.stash;
 
@@ -370,9 +369,16 @@ let
           '';
     };
 
+  # Type of the option `services.stash.<name>` that takes a path or a file secrets contract.
+  # The default `result` comes from the provider that `contracts.fileSecrets` selects.
   secretOptionType =
+    name:
     let
       contractSecretsType = fileSecrets.mkContract {
+        result.path = {
+          default = config.contracts.fileSecrets.results.stash.${name}.path;
+          defaultText = literalExpression "config.contracts.fileSecrets.results.stash.${name}.path";
+        };
         request = {
           owner.default = cfg.user;
           group.default = cfg.group;
@@ -448,7 +454,7 @@ in
       };
 
       passwordFile = mkOption {
-        type = types.nullOr secretOptionType;
+        type = types.nullOr (secretOptionType "passwordFile");
         default = null;
         example = "/path/to/password/file";
         description = ''
@@ -462,20 +468,14 @@ in
       };
 
       jwtSecretKey = mkOption {
-        type = secretOptionType;
+        type = secretOptionType "jwtSecretKey";
         description = "Path to file containing a secret used to sign JWT tokens.";
-        default.result = jwtSecretKey;
-        defaultText = ''
-          { result = config.contracts.fileSecrets.results.stash.jwtSecretKey; }
-        '';
+        default = { };
       };
       sessionStoreKey = mkOption {
-        type = secretOptionType;
+        type = secretOptionType "sessionStoreKey";
         description = "Path to file containing a secret for session store.";
-        default.result = sessionStoreKey;
-        defaultText = ''
-          { result = config.contracts.fileSecrets.results.stash.sessionStoreKey; }
-        '';
+        default = { };
       };
 
       mutableSettings = mkOption {
@@ -511,10 +511,9 @@ in
       }
     ];
 
-    contracts.fileSecrets.want.stash = {
-      passwordFile = if isInstance cfg.passwordFile then cfg.passwordFile else { };
-      jwtSecretKey = if isInstance cfg.jwtSecretKey then cfg.jwtSecretKey else { };
-      sessionStoreKey = if isInstance cfg.sessionStoreKey then cfg.sessionStoreKey else { };
+    # Send each option that has a contract to `want`, and not the options that have a path.
+    contracts.fileSecrets.want.stash = lib.mapAttrs (_: v: mkIf (isInstance v) v) {
+      inherit (cfg) passwordFile jwtSecretKey sessionStoreKey;
     };
 
     services.stash.settings = {

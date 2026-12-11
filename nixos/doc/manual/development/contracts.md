@@ -30,13 +30,18 @@ A consumer registers entries under `contracts.<type>.want` and reads from `contr
 { lib, config, ... }:
 let
   cfg = config.services.stash;
-  inherit (contracts) fileSecrets;
+  inherit (lib.contracts) fileSecrets;
 in
 {
   options.services.stash = {
     passwordFile = lib.mkOption {
+      default = null;
       type = lib.types.nullOr (
         fileSecrets.mkContract {
+          result.path = {
+            default = config.contracts.fileSecrets.results.stash.passwordFile.path;
+            defaultText = lib.literalExpression "config.contracts.fileSecrets.results.stash.passwordFile.path";
+          };
           request = {
             owner.default = cfg.user;
             group.default = cfg.group;
@@ -47,14 +52,27 @@ in
   };
 
   config = {
-    contracts.fileSecrets.want.stash = {
+    contracts.fileSecrets.want.stash = lib.mapAttrs (_: v: lib.mkIf (lib.contract.isInstance v) v) {
       inherit (cfg) passwordFile;
     };
-
-    services.stash.passwordFile.result = config.contracts.fileSecrets.results.stash.passwordFile;
   };
 }
 ```
+
+The consumer sends its full option to `want`. The contracts module reads only the `request` of each entry, thus a `result` that comes from `results` does not cause infinite recursion.
+
+The default of the option is `null`, thus the consumer sends no request until the user sets the option. The user then selects a provider and sets the option:
+
+```nix
+{ config, ... }:
+{
+  contracts.fileSecrets.defaultProvider = config.contracts.fileSecrets.providers.hardcoded-secret;
+  services.stash.passwordFile = { };
+  testing.hardcoded-secret.fileSecrets.stash.passwordFile.content = "MyPassword";
+}
+```
+
+If no provider is selected, the evaluation of the `result` fails with an error that tells which option to set. A `result` that the user defines replaces the default.
 
 `mkContract` returns a `submodule` type with the contract's `request` and `result` fields. `nestedAttrsOf` lets `want` be flat (`want.stash.secret`), grouped (`want.stash.db.primary`), or arbitrarily deep — `results` mirrors the same structure.
 

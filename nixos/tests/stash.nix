@@ -60,7 +60,7 @@ import ./make-test-python.nix (
 
             stash = [ { path = "/srv"; } ];
           };
-          passwordFile.result = config.contracts.fileSecrets.results.stash.passwordFile;
+          passwordFile = { };
         };
         contracts.fileSecrets.defaultProvider = config.contracts.fileSecrets.providers.hardcoded-secret;
         testing.hardcoded-secret.fileSecrets.stash = {
