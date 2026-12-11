@@ -68,6 +68,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   doCheck = false; # tests failed due to heavy rely on network
 
   passthru = {
+    security = import ./security.nix;
     tests = {
       inherit (nixosTests) easytier easytier-modular;
       systemd-security = testers.systemdSecurity {

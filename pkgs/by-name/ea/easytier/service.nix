@@ -125,24 +125,7 @@ in
   };
 
   config = {
-    security.capabilities = {
-      CAP_NET_ADMIN = true;
-      CAP_NET_RAW = true;
-    };
-    security.profile = {
-      devices."/dev/net/tun" = "rw";
-      addressFamilies = {
-        AF_INET = true;
-        AF_INET6 = true;
-        # `ip` and the routes of the virtual network device
-        AF_NETLINK = true;
-        # The `faketcp` transport
-        AF_PACKET = true;
-        AF_UNIX = true;
-      };
-      # It reads `/proc/net/dev`, `/proc/modules` and `/proc/sys/net`.
-      systemInformation = true;
-    };
+    security = cfg.package.security;
 
     easytier = {
       settings.peer = lib.mkIf (cfg.peers != [ ]) (map (p: { uri = p; }) cfg.peers);
