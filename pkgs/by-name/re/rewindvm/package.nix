@@ -50,6 +50,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
     # A machine of a cluster that is parked at its horizon runs again when
     # it takes an interrupt. Before, the cluster could stall.
     ./parked-interrupt.patch
+    # Under `--experimental-preempt`, the overflow is armed from the branch
+    # count now, not from the count at the last step. Before, an exit that
+    # is not a step could put the overflow past the preemption point.
+    ./preempt-aim-count.patch
   ];
 
   cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";

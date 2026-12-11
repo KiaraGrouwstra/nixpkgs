@@ -1,0 +1,100 @@
+diff --git a/crates/rewind-vmm/src/lib.rs b/crates/rewind-vmm/src/lib.rs
+index 6293f83..587c4d4 100644
+--- a/crates/rewind-vmm/src/lib.rs
++++ b/crates/rewind-vmm/src/lib.rs
+@@ -1063,8 +1063,19 @@ impl Machine {
+             if let Some(stop) = self.dev.stall_if_idle(obs)? {
+                 return Ok(Outcome::Stopped(stop));
+             }
+-            if self.work.is_some() && self.config.preemption == Preemption::AtBranchCounts {
+-                self.aim_preemption()?;
++            if self.work.is_some()
++                && self.config.preemption == Preemption::AtBranchCounts
++                && self.aim_preemption()?
++            {
++                // The guest ran to the target before an interrupter
++                // stopped it: the step is taken here, with no run.
++                self.dev.step += 1;
++                self.dev.drain_io(obs)?;
++                self.after_step(Quantum::Skip)?;
++                if until.is_some_and(|u| self.dev.step >= u) || self.dev.clock.at_horizon() {
++                    return Ok(Outcome::Paused);
++                }
++                continue;
+             }
+             if let Some(stop) = self.close_in_on_branches()? {
+                 return Ok(Outcome::Debug(stop));
+@@ -1391,29 +1402,40 @@ impl Machine {
+     /// Before entering the guest: the branch count where the next event
+     /// falls due, the armed timer, a frame arrival or the horizon, and the
+     /// overflow set a margin short of it, so a guest computing without
+-    /// exits is still interrupted there.
+-    fn aim_preemption(&mut self) -> Result<()> {
++    /// exits is still interrupted there. True when the guest is already
++    /// on the target: the step is then taken with no run.
++    fn aim_preemption(&mut self) -> Result<bool> {
+         let Some(work) = self.work.as_mut() else {
+-            return Ok(());
++            return Ok(false);
+         };
+         if work.target.is_some() {
+-            return Ok(());
++            return Ok(false);
+         }
+         let Some(deadline) = self.dev.clock.next_event() else {
+-            return Ok(());
++            return Ok(false);
+         };
+         if deadline <= self.dev.clock.now {
+-            return Ok(());
++            return Ok(false);
+         }
+         let branches = (deadline - self.dev.clock.now) * 1000 / PS_PER_BRANCH;
+-        let target = work.total + branches.max(1);
++        // The clock moved last at a step, but the guest can have run past
++        // that step since: an exit that is not a step does not move the
++        // total. An interrupter can stop the guest past the event, with
++        // no target set, when the event comes after that stop. The target
++        // is then the count now, as the guest cannot go back to the event.
++        let count = work.count()?;
++        let target = (work.total + branches.max(1)).max(count);
+         work.target = Some(target);
+-        if branches > PREEMPT_MARGIN {
+-            work.overflow.arm(branches - PREEMPT_MARGIN)?;
++        let left = target - count;
++        if left == 0 {
++            return Ok(true);
++        }
++        if left > PREEMPT_MARGIN {
++            work.overflow.arm(left - PREEMPT_MARGIN)?;
+         } else {
+             self.start_stepping()?;
+         }
+-        Ok(())
++        Ok(false)
+     }
+ 
+     /// After an interruption or a single step: true once the count is
+diff --git a/crates/rewind-vmm/src/debug.rs b/crates/rewind-vmm/src/debug.rs
+index d3bd29d..ce1992f 100644
+--- a/crates/rewind-vmm/src/debug.rs
++++ b/crates/rewind-vmm/src/debug.rs
+@@ -771,14 +771,15 @@ impl Machine {
+         self.debugging.as_ref().map_or(&[], |d| &d.traps)
+     }
+ 
+-    /// Whether the machine single-steps, for the debugger or toward its
+-    /// branch count.
++    /// Whether the machine single-steps: for the debugger, toward its
++    /// branch count, or toward a preemption point.
+     fn single_stepping(&self) -> bool {
+         let debugger = self
+             .debugging
+             .as_ref()
+             .is_some_and(|d| d.stepping == Stepping::Yes);
+-        debugger || self.approach_stepping() == Stepping::Yes
++        let monitor = self.work.as_ref().is_some_and(|work| work.stepping);
++        debugger || monitor || self.approach_stepping() == Stepping::Yes
+     }
+ 
+     /// Keeps single steps going across the kernel's boundary, before the
