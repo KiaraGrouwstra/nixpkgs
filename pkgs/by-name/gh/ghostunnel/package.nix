@@ -32,6 +32,8 @@ buildGo127Module (finalAttrs: {
     "-skip=^TestACMEInitialIssuance"
   ];
 
+  passthru.security = import ./security.nix { inherit lib; };
+
   passthru.tests = {
     nixos = nixosTests.ghostunnel;
     podman = nixosTests.podman-tls-ghostunnel;
