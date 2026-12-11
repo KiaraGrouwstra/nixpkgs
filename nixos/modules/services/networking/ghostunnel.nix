@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
@@ -13,12 +14,14 @@ let
     mkEnableOption
     mkPackageOption
     mkIf
+    mkMerge
     mkOption
     optional
     types
     ;
 
   mainCfg = config.services.ghostunnel;
+  inherit (config.security) allowUserNamespaces;
 
   module =
     { config, name, ... }:
@@ -181,16 +184,20 @@ let
           after = [ "network.target" ];
           wants = [ "network.target" ];
           wantedBy = [ "multi-user.target" ];
-          serviceConfig = {
-            Restart = "always";
-            AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-            DynamicUser = true;
-            LoadCredential =
-              optional (config.keystore != null) "keystore:${config.keystore}"
-              ++ optional (config.cert != null) "cert:${config.cert}"
-              ++ optional (config.key != null) "key:${config.key}"
-              ++ optional (config.cacert != null) "cacert:${config.cacert}";
-          };
+          serviceConfig = mkMerge [
+            (utils.systemdUtils.lib.securitySettings {
+              security = mainCfg.package.security { inherit (config) listen; };
+              inherit allowUserNamespaces;
+            })
+            {
+              Restart = "always";
+              LoadCredential =
+                optional (config.keystore != null) "keystore:${config.keystore}"
+                ++ optional (config.cert != null) "cert:${config.cert}"
+                ++ optional (config.key != null) "key:${config.key}"
+                ++ optional (config.cacert != null) "cacert:${config.cacert}";
+            }
+          ];
           script = concatStringsSep " " (
             [
               "${mainCfg.package}/bin/ghostunnel"
