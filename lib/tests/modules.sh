@@ -525,6 +525,15 @@ checkConfigOutput '^"alias,manual,routed"$' config.wantedNames ./contracts-forwa
 checkConfigOutput '^"request"$' config.providerEntryNames ./contracts-forward-instance.nix
 STRICT_EVAL=1 checkConfigOutput '^\["contracts.number.want.app.alias.request: The option .oldValue. defined in [^"]*contracts-forward-instance.nix. has been renamed to .value.."\]$' config.contracts.number.warnings ./contracts-forward-instance.nix
 
+# contracts: a consumer sets the default of its `response` from `results`
+checkConfigOutput '^6$' config.consumer.routed.response.value ./contracts-response-default.nix
+checkConfigOutput '^100$' config.consumer.manual.response.value ./contracts-response-default.nix
+checkConfigOutput '^100$' config.consumer.unrouted.response.value ./contracts-response-default.nix
+checkConfigError 'contracts.number.want.app.noProvider: no provider. Set .contracts.number.defaultProvider. or .contracts.number.instances.app.noProvider.' config.consumer.noProvider.response.value ./contracts-response-default.nix
+checkConfigOutput '^"manual,noProvider,routed,unrouted"$' config.wantedNames ./contracts-response-default.nix
+# a consumer whose options are all `null` sends no request to the default provider
+STRICT_EVAL=1 checkConfigOutput '^{}$' config.increment ./contracts-response-default.nix ./contracts-response-default-no-request.nix
+
 # contracts: rename a contract type, and send the requests of the old name to the provider of the new name
 checkConfigOutput '^6$' config.contracts.number.results.old.x.value ./contracts-type-rename.nix
 checkConfigOutput '^2$' config.contracts.count.results.new.x.value ./contracts-type-rename.nix

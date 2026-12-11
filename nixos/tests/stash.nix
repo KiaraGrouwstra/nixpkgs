@@ -24,9 +24,9 @@ import ./make-test-python.nix (
           enable = true;
 
           username = "test";
-          passwordSecret.response = config.contracts.fileSecrets.results.stash.passwordSecret;
-          jwtSecretKeySecret.response = config.contracts.fileSecrets.results.stash.jwtSecretKeySecret;
-          sessionStoreKeySecret.response = config.contracts.fileSecrets.results.stash.sessionStoreKeySecret;
+          passwordSecret = { };
+          jwtSecretKeySecret = { };
+          sessionStoreKeySecret = { };
 
           plugins =
             let

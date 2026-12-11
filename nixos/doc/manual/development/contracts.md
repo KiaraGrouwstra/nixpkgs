@@ -271,8 +271,8 @@ Example, a provider with the provider option at `services.bar.secrets.files`:
 }
 ```
 
-A consumer module sends its contract options to `want`.
-The routing reads only the `request` of each entry, thus the `response` of the option can come from `results`.
+A consumer module sends its contract options to `want`, and sets the default of each `response` option from `results`.
+The routing reads only the `request` of each entry, thus this does not cause infinite recursion.
 Example, a simplified version of the consumer option `services.stash.passwordSecret`:
 
 ```nix
@@ -282,25 +282,34 @@ let
 in
 {
   options.services.stash.passwordSecret = lib.mkOption {
-    type = lib.types.submodule {
-      imports = [ lib.contracts.fileSecrets.interface ];
-    };
+    default = null;
+    type = lib.types.nullOr (
+      lib.contracts.fileSecrets.mkContract {
+        response.path = {
+          default = config.contracts.fileSecrets.results.stash.passwordSecret.path;
+          defaultText = lib.literalExpression "config.contracts.fileSecrets.results.stash.passwordSecret.path";
+        };
+      }
+    );
   };
 
-  config.contracts.fileSecrets.want.stash.passwordSecret = cfg.passwordSecret;
+  config.contracts.fileSecrets.want.stash = lib.mapAttrs (_: v: lib.mkIf (v != null) v) {
+    inherit (cfg) passwordSecret;
+  };
 }
 ```
 
-The consumer does not set a default for `response`, thus the user must connect each option.
-This is because a provider such as `testing.hardcoded-secret` is not safe for production.
-The user selects the provider, sets the `response` of the consumer from `results`, and sets the options of the provider for each request.
+The default of the option is `null`, thus the consumer sends no request until the user sets the option.
+The consumer does not select a provider, because a provider such as `testing.hardcoded-secret` is not safe for production.
+If no provider is selected, the evaluation of the `response` fails with an error that tells which option to set.
+The user selects the provider, sets the option of the consumer, and sets the options of the provider for each request.
 Example, with the consumer from the example before and the provider `testing.hardcoded-secret`:
 
 ```nix
 { config, ... }:
 {
   contracts.fileSecrets.defaultProvider = config.contracts.fileSecrets.providers.hardcoded-secret;
-  services.stash.passwordSecret.response = config.contracts.fileSecrets.results.stash.passwordSecret;
+  services.stash.passwordSecret = { };
   testing.hardcoded-secret.fileSecrets.stash.passwordSecret.providerOptions.content = "MyPassword";
 }
 ```
@@ -325,7 +334,7 @@ To send one entry to a different provider, set `instances` at the path of the en
 }
 ```
 
-To connect one entry manually, as in [](#contracts-connect), set `instances` at the path of the entry to `null`.
+To connect one entry manually, as in [](#contracts-connect), set `instances` at the path of the entry to `null`, and set the `response` of the consumer.
 Then no provider gets the request of that entry from `providerRequests`, and `results` at that path is not available.
 
 ## Chain contracts {#contracts-chaining}

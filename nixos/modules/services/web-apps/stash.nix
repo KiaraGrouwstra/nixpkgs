@@ -369,22 +369,29 @@ let
           '';
     };
 
-  # Type of the options that take a file secrets contract.
-  secretContractType = lib.contracts.fileSecrets.mkContract {
-    request = {
-      mode.readOnly = true;
-      owner = {
-        default = cfg.user;
-        defaultText = literalExpression "config.services.stash.user";
-        readOnly = true;
+  # Type of the option `services.stash.<name>` that takes a file secrets contract.
+  # The default `response` comes from the provider that `contracts.fileSecrets` selects.
+  secretContractType =
+    name:
+    lib.contracts.fileSecrets.mkContract {
+      response.path = {
+        default = config.contracts.fileSecrets.results.stash.${name}.path;
+        defaultText = literalExpression "config.contracts.fileSecrets.results.stash.${name}.path";
       };
-      group = {
-        default = cfg.group;
-        defaultText = literalExpression "config.services.stash.group";
-        readOnly = true;
+      request = {
+        mode.readOnly = true;
+        owner = {
+          default = cfg.user;
+          defaultText = literalExpression "config.services.stash.user";
+          readOnly = true;
+        };
+        group = {
+          default = cfg.group;
+          defaultText = literalExpression "config.services.stash.group";
+          readOnly = true;
+        };
       };
     };
-  };
 in
 {
   meta = {
@@ -451,7 +458,7 @@ in
       };
 
       passwordSecret = mkOption {
-        type = types.nullOr secretContractType;
+        type = types.nullOr (secretContractType "passwordSecret");
         default = null;
         description = ''
           File secrets contract for the login password.
@@ -464,7 +471,7 @@ in
         description = "Path to file containing a secret used to sign JWT tokens.";
       };
       jwtSecretKeySecret = mkOption {
-        type = types.nullOr secretContractType;
+        type = types.nullOr (secretContractType "jwtSecretKeySecret");
         default = null;
         description = ''
           File secrets contract for the secret used to sign JWT tokens.
@@ -476,7 +483,7 @@ in
         description = "Path to file containing a secret for session store.";
       };
       sessionStoreKeySecret = mkOption {
-        type = types.nullOr secretContractType;
+        type = types.nullOr (secretContractType "sessionStoreKeySecret");
         default = null;
         description = ''
           File secrets contract for the secret for the session store.
@@ -519,7 +526,6 @@ in
     );
 
     # Send each contract option that is set to `want`.
-    # The user sets the `response`, for example from `results`.
     contracts.fileSecrets.want.stash = lib.mapAttrs (_: v: mkIf (v != null) v) {
       inherit (cfg) passwordSecret jwtSecretKeySecret sessionStoreKeySecret;
     };

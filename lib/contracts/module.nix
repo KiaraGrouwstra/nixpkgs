@@ -336,7 +336,14 @@ in
                       The `request` does not have the aliases from `requestAliases`.
                       A `response` attribute takes precedence over a `request` attribute with the same name.
 
-                      The user sets the `response` of a consumer option from this option:
+                      A consumer sets the default of each `response` option from this option,
+                      with the overrides of `mkContract`:
+
+                      ```nix
+                      response."<field>".default = config.contracts.${contractName}.results."<consumer>"."<option>"."<field>";
+                      ```
+
+                      If a consumer does not set this default, the user can set the `response`:
 
                       ```nix
                       services."<consumer>"."<option>".response = config.contracts.${contractName}.results."<consumer>"."<option>";
