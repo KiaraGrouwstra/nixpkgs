@@ -1,0 +1,61 @@
+Do not treat a guest with an interrupt to take as idle.
+
+The guest can write `PORT_IDLE` while an interrupt is sent but not taken:
+its interrupt handler has not cleared `pending` yet. That interrupt can
+wake a task. With no timer armed, the monitor took the guest as idle for
+good, and a cluster did not run it again.
+
+diff --git a/crates/rewind-vmm/src/lib.rs b/crates/rewind-vmm/src/lib.rs
+index 688fc3e..c30fc40 100644
+--- a/crates/rewind-vmm/src/lib.rs
++++ b/crates/rewind-vmm/src/lib.rs
+@@ -1635,6 +1635,14 @@ impl Devices {
+                 self.clock.arm(delta + slack);
+             }
+             pv::PORT_IDLE => {
++                // An interrupt the guest has not taken yet can wake a task:
++                // the guest takes it right after this exit, so it is not
++                // idle, and time does not jump.
++                if let Some(shared) = self.shared
++                    && self.read_shared_u32(shared, pv::SHARED_PENDING)? != 0
++                {
++                    return Ok(());
++                }
+                 // With a person typing, idle time passes in real time: wait
+                 // for input until the next timer is due, and only jump to
+                 // the timer when none came.
+@@ -2365,6 +2373,34 @@ mod tests {
+         assert!(!timed.idle);
+     }
+ 
++    #[test]
++    fn an_idle_exit_with_an_interrupt_to_take_is_not_idle() {
++        // The guest has an interrupt that it has not taken: it is not idle
++        // for good, and time does not jump to its timer.
++        let shared = 0;
++        let mut dev = devices(0);
++        dev.ram
++            .write(shared + pv::SHARED_PENDING, &1u32.to_le_bytes())
++            .unwrap();
++        dev.io_out(pv::PORT_IDLE, &0u32.to_le_bytes(), &mut Kept::default())
++            .unwrap();
++        assert!(!dev.idle);
++        assert!(!dev.parked);
++
++        dev.clock.arm(1000);
++        dev.io_out(pv::PORT_IDLE, &0u32.to_le_bytes(), &mut Kept::default())
++            .unwrap();
++        assert_eq!(dev.clock.now, 0);
++
++        // With the interrupt taken, the timer wakes the guest.
++        dev.ram
++            .write(shared + pv::SHARED_PENDING, &0u32.to_le_bytes())
++            .unwrap();
++        dev.io_out(pv::PORT_IDLE, &0u32.to_le_bytes(), &mut Kept::default())
++            .unwrap();
++        assert!(dev.clock.now >= 1000);
++    }
++
+     #[test]
+     fn a_trace_is_ended_once() {
+         // A replay ends its trace where the recording's time limit fell,
