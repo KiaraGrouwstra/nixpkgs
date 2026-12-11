@@ -160,8 +160,28 @@ in
         User = lib.mkIf (config.nix.daemonUser != "root") config.nix.daemonUser;
         Group = lib.mkIf (config.nix.daemonGroup != "root") config.nix.daemonGroup;
       };
+      # `closureInfo` uses `exportReferencesGraph`, which also adds the
+      # outputs of the derivations in the graph that are valid on the build
+      # host. These outputs are not inputs of the build, thus the store of
+      # the container can be without them (for example in Rewind VM). The
+      # script registers only the paths that exist, so that Nix does not
+      # think that an absent path is valid. The references of a path that
+      # exists also exist.
       script = ''
-        ${lib.getExe' config.nix.package.out "nix-store"} --load-db < ${regInfoPath}
+        while IFS= read -r path; do
+          IFS= read -r hash
+          IFS= read -r size
+          IFS= read -r deriver
+          IFS= read -r n
+          refs=()
+          for ((i = 0; i < n; i++)); do
+            IFS= read -r ref
+            refs+=("$ref")
+          done
+          if [ -e "$path" ] || [ -L "$path" ]; then
+            printf '%s\n' "$path" "$hash" "$size" "$deriver" "$n" "''${refs[@]}"
+          fi
+        done < ${regInfoPath} | ${lib.getExe' config.nix.package.out "nix-store"} --load-db
       '';
     };
 
