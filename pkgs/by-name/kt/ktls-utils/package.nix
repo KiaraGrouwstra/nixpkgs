@@ -50,6 +50,7 @@ stdenv.mkDerivation (finalAttrs: {
   doCheck = true;
 
   passthru = {
+    security = import ./security.nix;
     updateScript = nix-update-script { };
     tests.nixos = nixosTests.tlshd;
     tests.systemd-security = testers.systemdSecurity {
