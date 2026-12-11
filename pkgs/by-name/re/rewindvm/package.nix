@@ -54,6 +54,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
     # count now, not from the count at the last step. Before, an exit that
     # is not a step could put the overflow past the preemption point.
     ./preempt-aim-count.patch
+    # A guest with an interrupt that it has not taken is not idle. Before, a
+    # cluster could stall. `idle-irqs-off.patch` is the part in the kernel.
+    ./idle-pending.patch
   ];
 
   cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";

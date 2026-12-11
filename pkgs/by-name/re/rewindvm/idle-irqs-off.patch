@@ -1,0 +1,50 @@
+Tell the monitor that the guest is idle with interrupts off.
+
+With interrupts on, the guest can take an interrupt between the check of
+`need_resched` and the write to `REWIND_PORT_IDLE`. The handler can wake a
+task, but the guest then says that nothing is runnable. With no timer
+armed, the machine does not run again. `idle-pending.patch` is the part of
+this fix in the monitor.
+
+--- a/arch/x86/kernel/cpu/rewind.c
++++ b/arch/x86/kernel/cpu/rewind.c
+@@ -592,27 +592,28 @@
+ }
+ 
+ /*
+- * Idle: interrupts on, then tell the monitor nothing is runnable. The
++ * Idle: tell the monitor nothing is runnable, then take interrupts. The
+  * monitor advances virtual time to the armed timer and injects it before
+- * the port write completes, so the interrupt is taken right after it,
++ * the port write completes, so the interrupt is taken right after sti,
+  * exactly where HLT would have woken.
+  *
+- * An interrupt the monitor sent at an exit the kernel made with
+- * interrupts off, as the tick code makes on the way here, is still to be
+- * taken. The CPU takes it after the instruction that follows sti, so the
+- * nop is where the handler runs, and what the handler did decides: an
+- * inspection request or a woken task sets need_resched, and the idle
+- * loop then runs the task instead of telling the monitor nothing is
+- * runnable, which the monitor, with no timer armed, would take as the
+- * machine idle for good.
++ * Interrupts are off from the check to the port write, as they are up to
++ * HLT. The monitor can send an interrupt at any instruction, and one taken
++ * between the two can wake a task: the kernel would then tell the monitor
++ * nothing is runnable, which the monitor, with no timer armed, would take
++ * as the machine idle for good. The monitor does not take the machine as
++ * idle while it has an interrupt that the kernel has not taken.
++ *
++ * The CPU takes an interrupt after the instruction that follows sti, so
++ * the nop is where the handler runs.
+  */
+ DECLARE_STATIC_CALL(x86_idle, default_idle);
+ 
+ static void __cpuidle rewind_idle(void)
+ {
+-	asm volatile("sti; nop" ::: "memory");
+ 	if (!need_resched())
+ 		outl(0, REWIND_PORT_IDLE);
++	asm volatile("sti; nop" ::: "memory");
+ 	raw_local_irq_disable();
+ }
+ 

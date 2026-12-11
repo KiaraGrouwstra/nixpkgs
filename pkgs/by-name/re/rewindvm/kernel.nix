@@ -40,12 +40,13 @@ let
     "rewind-cpus"
     "rewind-net"
   ]
-  # Not from rewindvm: for `nixos-tests.config`, for the kubelet, and for
-  # pods with a user namespace.
+  # Not from rewindvm: for `nixos-tests.config`, for the kubelet, for pods
+  # with a user namespace, and for a wakeup that the guest could lose.
   ++ [
     ./cpusets-up.patch
     ./cpuinfo-mhz.patch
     ./rootfs-idmap.patch
+    ./idle-irqs-off.patch
   ];
 
   # The config of rewindvm, then `nixos-tests.config`. Remove from the
