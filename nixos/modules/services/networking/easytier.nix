@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 
@@ -250,34 +251,40 @@ in
           bash
         ];
         restartTriggers = inst.environmentFiles ++ (optionals (inst.configServer == null) [ configFile ]);
-        serviceConfig = {
-          Type = "simple";
-          Restart = "on-failure";
-          EnvironmentFile = inst.environmentFiles;
-          StateDirectory = "easytier/easytier-${name}";
-          StateDirectoryMode = "0700";
-          WorkingDirectory = "/var/lib/easytier/easytier-${name}";
-          ExecStart = escapeShellArgs (
-            [
-              "${cfg.package}/bin/easytier-core"
-            ]
-            ++ optionals (inst.configServer != null) (
+        serviceConfig = mkMerge [
+          (utils.systemdUtils.lib.securitySettings {
+            inherit (cfg.package) security;
+            inherit (config.security) allowUserNamespaces;
+          })
+          {
+            Type = "simple";
+            Restart = "on-failure";
+            EnvironmentFile = inst.environmentFiles;
+            StateDirectory = "easytier/easytier-${name}";
+            StateDirectoryMode = "0700";
+            WorkingDirectory = "/var/lib/easytier/easytier-${name}";
+            ExecStart = escapeShellArgs (
               [
-                "-w"
-                "${inst.configServer}"
+                "${cfg.package}/bin/easytier-core"
               ]
-              ++ (optionals (inst.settings.hostname != null) [
-                "--hostname"
-                "${inst.settings.hostname}"
-              ])
-            )
-            ++ optionals (inst.configServer == null) [
-              "-c"
-              "${configFile}"
-            ]
-            ++ inst.extraArgs
-          );
-        };
+              ++ optionals (inst.configServer != null) (
+                [
+                  "-w"
+                  "${inst.configServer}"
+                ]
+                ++ (optionals (inst.settings.hostname != null) [
+                  "--hostname"
+                  "${inst.settings.hostname}"
+                ])
+              )
+              ++ optionals (inst.configServer == null) [
+                "-c"
+                "${configFile}"
+              ]
+              ++ inst.extraArgs
+            );
+          }
+        ];
       }
     ) activeInsts;
 
