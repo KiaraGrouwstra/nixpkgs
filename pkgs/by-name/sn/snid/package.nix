@@ -20,6 +20,7 @@ buildGoModule (finalAttrs: {
   vendorHash = "sha256-cVarG6Tx4yWpZE5BLZsMtLV9LF1lsiFfIXxhYiNjQlY=";
 
   passthru = {
+    security = import ./security.nix { inherit lib; };
     tests.nixos = nixosTests.snid;
     tests.systemd-security = testers.systemdSecurity {
       unit = nixosTests.snid.nodes.machine.systemd.units."snid.service".unit;
