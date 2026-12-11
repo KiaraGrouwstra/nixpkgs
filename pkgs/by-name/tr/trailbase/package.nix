@@ -133,6 +133,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   doInstallCheck = true;
 
   passthru = {
+    security = import ./security.nix;
     tests = {
       inherit (nixosTests) trailbase;
       systemd-security = testers.systemdSecurity {
