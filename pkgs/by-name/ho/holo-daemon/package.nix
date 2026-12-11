@@ -38,6 +38,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   ];
 
   passthru = {
+    security = import ./security.nix { inherit lib; };
     updateScript = nix-update-script { };
     tests = {
       inherit (nixosTests) holo-daemon-modular-service;
