@@ -103,6 +103,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   '';
 
   passthru = {
+    security = import ./security.nix;
     tests = {
       inherit (nixosTests) autopush-rs;
       systemd-security-autoconnect = testers.systemdSecurity {
