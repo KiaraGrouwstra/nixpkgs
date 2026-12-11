@@ -39,12 +39,7 @@ in
       configFile = tomlFmt.generate "autoendpoint.toml" cfg.settings;
     in
     {
-      security.capabilities = { };
-      security.profile.addressFamilies = {
-        AF_INET = true;
-        AF_INET6 = true;
-        AF_UNIX = true;
-      };
+      security = cfg.package.security;
 
       process.argv = [
         "${cfg.package}/bin/autoendpoint"
