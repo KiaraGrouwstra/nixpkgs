@@ -37,6 +37,7 @@ buildGoModule (finalAttrs: {
   versionCheckProgramArg = "-version";
 
   passthru = {
+    security = import ./security.nix;
     tests = lib.optionalAttrs (!stdenv.hostPlatform.isDarwin) {
       inherit (nixosTests) git-pages-modular;
       systemd-security = testers.systemdSecurity {

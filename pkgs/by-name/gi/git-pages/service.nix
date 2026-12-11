@@ -57,16 +57,7 @@ in
   };
 
   config = {
-    security.capabilities = { };
-    security.profile = {
-      addressFamilies = {
-        AF_INET = true;
-        AF_INET6 = true;
-        AF_UNIX = true;
-      };
-      # Go raises the limit of open files when it starts.
-      resourceControl = true;
-    };
+    security = cfg.package.security;
 
     git-pages.settings.storage.fs.root = lib.mkDefault "/var/lib/${name}/data";
 
