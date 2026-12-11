@@ -40,8 +40,12 @@ let
     "rewind-cpus"
     "rewind-net"
   ]
-  # Not from rewindvm: for `nixos-tests.config`.
-  ++ [ ./cpusets-up.patch ];
+  # Not from rewindvm: for `nixos-tests.config`, and for pods with a user
+  # namespace.
+  ++ [
+    ./cpusets-up.patch
+    ./rootfs-idmap.patch
+  ];
 
   # The config of rewindvm, then `nixos-tests.config`. Remove from the
   # config of rewindvm each symbol that the fragment sets again, so that

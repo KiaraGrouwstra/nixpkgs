@@ -36,5 +36,11 @@
     b.copy_from_machine("/root/copied/big", "from-b")
     with open(b.out_dir / "from-b/big", "rb") as f:
         assert f.read() == data
+
+    # The root of a peer is the initramfs. A pod with a user namespace needs
+    # idmapped mounts of it.
+    b.succeed("mkdir /root/idmapped")
+    b.succeed("mount --bind -o X-mount.idmap=b:0:100000:65536 /root/copied /root/idmapped")
+    b.succeed("test $(stat -c %u:%g /root/idmapped/big) = 100000:100000")
   '';
 }
