@@ -61,6 +61,8 @@ let
 in
 rec {
 
+  securitySettings = import ./systemd-security.nix { inherit lib; };
+
   shellEscape = s: (replaceStrings [ "\\" ] [ "\\\\" ] s);
 
   mkPathSafeName = replaceStrings [ "@" ":" "\\" "[" "]" ] [ "-" "-" "-" "" "" ];
