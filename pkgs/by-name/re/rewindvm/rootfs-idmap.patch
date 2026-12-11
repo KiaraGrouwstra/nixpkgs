@@ -1,0 +1,18 @@
+Let the initramfs have idmapped mounts.
+
+The root of the guest is the initramfs, of the type `rootfs`. containerd
+makes idmapped mounts of it for a pod with a user namespace. `rootfs` is a
+`tmpfs` here, and `tmpfs` permits idmapped mounts, but the kernel reads the
+flag from the type of the file system, and `rootfs` does not have it.
+
+--- a/init/do_mounts.c
++++ b/init/do_mounts.c
+@@ -517,4 +517,8 @@
+ 		else if (root_fs_names && !!strstr(root_fs_names, "tmpfs"))
+ 			is_tmpfs = true;
+ 	}
++
++	/* shmem takes the idmapping of a mount into account, ramfs does not. */
++	if (is_tmpfs)
++		rootfs_fs_type.fs_flags |= FS_ALLOW_IDMAP;
+ }
