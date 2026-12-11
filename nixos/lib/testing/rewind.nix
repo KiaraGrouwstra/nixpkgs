@@ -296,27 +296,26 @@ in
             type = types.ints.positive;
             default =
               let
-                # Only the machines that move from `nodes`: other containers
-                # have no `virtualisation.memorySize`.
-                fromNodes = lib.optionals (cfg.fromNodes != null && !vms) (
-                  map (n: config.containers.${n}) (lib.attrNames (removeAttrs config.nodes [ cfg.fromNodes ]))
-                );
+                # The containers run in the VM of node 0. A machine that moves
+                # from `nodes` has a `virtualisation.memorySize`, a container
+                # of the test does not.
+                containerMem = c: c.virtualisation.memorySize or 1024;
               in
               if names == [ ] then
                 3072
               else
-                lib.foldl' (sum: c: sum + c.virtualisation.memorySize) (
+                lib.foldl' (sum: c: sum + containerMem c) (
                   node.virtualisation.memorySize + 2048
-                ) fromNodes;
+                ) (lib.attrValues config.containers);
             defaultText = lib.literalMD ''
               The `virtualisation.memorySize` of node 0 (a machine of `rewindvms`, or `rewind.driver`) plus 2048.
-              With `rewind.fromNodes`, plus the `virtualisation.memorySize` of each machine that moves to `containers`.
+              Plus, for each machine of `containers`, its `virtualisation.memorySize`, or 1024 if it has none.
             '';
             description = ''
               The memory of the VM of node 0 in MiB.
               The default is the {option}`virtualisation.memorySize` of the machine plus 2048, because the build directory is in the memory of the VM too.
               With [{option}`rewind.nodesAs`](#test-opt-rewind.nodesAs) `= "vms"`, the VM of each other machine has the {option}`virtualisation.memorySize` of that machine.
-              With [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes), the default also adds the `virtualisation.memorySize` of each machine that moves to `containers`.
+              The containers run in the VM of node 0, thus the default also adds the memory of each machine of `containers`: its `virtualisation.memorySize` (a machine that moves from `nodes` with [{option}`rewind.fromNodes`](#test-opt-rewind.fromNodes)), or 1024.
             '';
           };
           cores = mkOption {
