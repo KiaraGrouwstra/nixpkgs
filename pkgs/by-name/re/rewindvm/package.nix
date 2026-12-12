@@ -57,6 +57,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
     # A guest with an interrupt that it has not taken is not idle. Before, a
     # cluster could stall. `idle-irqs-off.patch` is the part in the kernel.
     ./idle-pending.patch
+    # The overflow is armed with a period of at least 128, and the branch
+    # count is single-stepped when the target is closer than that. Before,
+    # Linux refused a small period with EINVAL on some Intel CPUs, for
+    # example Haswell.
+    ./pmu-min-period.patch
   ];
 
   cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";

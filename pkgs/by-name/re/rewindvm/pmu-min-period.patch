@@ -1,0 +1,72 @@
+diff --git a/crates/rewind-vmm/src/debug.rs b/crates/rewind-vmm/src/debug.rs
+index 7629a8c..937f202 100644
+--- a/crates/rewind-vmm/src/debug.rs
++++ b/crates/rewind-vmm/src/debug.rs
+@@ -638,7 +638,9 @@ impl Approach {
+     fn closer(self, left: u64, margin: u64) -> (Approach, Option<u64>) {
+         match self {
+             Approach::Stepping => (Approach::Stepping, None),
+-            Approach::Far | Approach::Armed if left <= margin => (Approach::Stepping, None),
++            Approach::Far | Approach::Armed if left <= margin + crate::pmu::MIN_PERIOD => {
++                (Approach::Stepping, None)
++            }
+             Approach::Far | Approach::Armed => (Approach::Armed, Some(left - margin)),
+         }
+     }
+diff --git a/crates/rewind-vmm/src/lib.rs b/crates/rewind-vmm/src/lib.rs
+index acb93f5..306f60b 100644
+--- a/crates/rewind-vmm/src/lib.rs
++++ b/crates/rewind-vmm/src/lib.rs
+@@ -1017,7 +1017,7 @@ impl Machine {
+             return Ok(());
+         };
+         let left = target.saturating_sub(work.count()?);
+-        if left > PREEMPT_MARGIN {
++        if left > PREEMPT_MARGIN + pmu::MIN_PERIOD {
+             work.overflow.arm(left - PREEMPT_MARGIN)?;
+             return Ok(());
+         }
+@@ -1437,7 +1437,7 @@ impl Machine {
+         if left == 0 {
+             return Ok(true);
+         }
+-        if left > PREEMPT_MARGIN {
++        if left > PREEMPT_MARGIN + pmu::MIN_PERIOD {
+             work.overflow.arm(left - PREEMPT_MARGIN)?;
+         } else {
+             self.start_stepping()?;
+@@ -1471,7 +1471,7 @@ impl Machine {
+         }
+         if !work.stepping {
+             let left = target - count;
+-            if left > PREEMPT_MARGIN {
++            if left > PREEMPT_MARGIN + pmu::MIN_PERIOD {
+                 work.overflow.arm(left - PREEMPT_MARGIN)?;
+             } else {
+                 self.start_stepping()?;
+diff --git a/crates/rewind-vmm/src/pmu.rs b/crates/rewind-vmm/src/pmu.rs
+index 5ac7b12..35fb0b0 100644
+--- a/crates/rewind-vmm/src/pmu.rs
++++ b/crates/rewind-vmm/src/pmu.rs
+@@ -243,6 +243,7 @@ impl Overflow {
+         // An error after enabling one core kind must still leave disarm responsible for it.
+         self.state = OverflowState::Armed;
+         for ((fd, _), share) in self.fds.iter().zip(shares(events, self.fds.len(), here)) {
++            let share = share.max(MIN_PERIOD);
+             // SAFETY: ioctls on an fd we own.
+             unsafe {
+                 if libc::ioctl(*fd, PERF_EVENT_IOC_DISABLE as _, 0) != 0
+@@ -274,6 +275,13 @@ impl Overflow {
+     }
+ }
+ 
++/// The smallest period that the overflow is armed with. Linux refuses a
++/// smaller period with EINVAL on some Intel CPUs: on Nehalem and Haswell
++/// it must be 32 or more, and for `INST_RETIRED.ALL` on Haswell and
++/// Broadwell 128 or more. A caller that arms for fewer events single-steps
++/// instead, because a larger period would overflow past its target.
++pub const MIN_PERIOD: u64 = 128;
++
+ /// How many events a kind of core's counter, other than the one the thread
+ /// is on, counts before it signals that the thread moved there.
+ const AWAY: u64 = 1024;
