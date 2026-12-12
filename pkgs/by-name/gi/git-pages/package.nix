@@ -41,7 +41,7 @@ buildGoModule (finalAttrs: {
       inherit (nixosTests) git-pages-modular;
       systemd-security = testers.systemdSecurity {
         unit = nixosTests.git-pages-modular.nodes.machine.systemd.units."git-pages.service".unit;
-        maxExposure = 1.5;
+        maxExposure = 1.3;
       };
     };
     updateScript = nix-update-script { };
