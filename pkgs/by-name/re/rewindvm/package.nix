@@ -62,6 +62,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
     # Linux refused a small period with EINVAL on some Intel CPUs, for
     # example Haswell.
     ./pmu-min-period.patch
+    # Under `--experimental-preempt`, the overflow is armed 1 s of guest
+    # time after the next event, and also when no event is ahead. Before, a
+    # guest that computes stopped at each event, and a guest with a timer
+    # that was due but not taken could run with no overflow.
+    ./preempt-slack.patch
   ];
 
   cargoHash = "sha256-rr3zoOXT8xgQPQlINEHqI3Vb+YlbLaqAcZpu8IxkFSo=";

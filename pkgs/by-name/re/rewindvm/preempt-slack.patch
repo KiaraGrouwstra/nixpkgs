@@ -1,0 +1,33 @@
+diff --git a/crates/rewind-vmm/src/lib.rs b/crates/rewind-vmm/src/lib.rs
+index 306f60b..97514d7 100644
+--- a/crates/rewind-vmm/src/lib.rs
++++ b/crates/rewind-vmm/src/lib.rs
+@@ -1418,13 +1418,21 @@ impl Machine {
+         if work.target.is_some() {
+             return Ok(false);
+         }
+-        let Some(deadline) = self.dev.clock.next_event() else {
+-            return Ok(false);
+-        };
+-        if deadline <= self.dev.clock.now {
+-            return Ok(false);
+-        }
+-        let branches = (deadline - self.dev.clock.now) * 1000 / PS_PER_BRANCH;
++        // With no event ahead, or one that is due but not yet taken by the
++        // APIC, the overflow is still armed a slack after now: a guest that
++        // computes without exits then exits again, and the pending timer
++        // goes again.
++        let deadline = self
++            .dev
++            .clock
++            .next_event()
++            .map_or(self.dev.clock.now, |d| d.max(self.dev.clock.now));
++        // Slack: an exit before `deadline + slack` takes the event, with no
++        // stepping cost. Only a guest that runs that long with no exit is
++        // preempted. With no slack, a guest that computes stops at each
++        // event, and the steps make the run 15 to 20 times slower.
++        const SLACK_NS: u64 = 1_000_000_000;
++        let branches = (deadline + SLACK_NS - self.dev.clock.now) * 1000 / PS_PER_BRANCH;
+         // The clock moved last at a step, but the guest can have run past
+         // that step since: an exit that is not a step does not move the
+         // total. An interrupter can stop the guest past the event, with
