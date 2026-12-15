@@ -9,7 +9,9 @@
 
   rewind.nodesAs = "vms";
   rewindvms.a = { };
-  rewindvms.b = { };
+  # The root file system of `b` is in the memory of its VM, with the size
+  # of the disk.
+  rewindvms.b.virtualisation.diskSize = 3072;
 
   testScript = ''
     start_all()
@@ -48,5 +50,9 @@
     # mount its own `/proc`.
     b.succeed("grep -E '^cpu MHz\\s*: [0-9]+\\.[0-9]+$' /proc/cpuinfo")
     b.succeed("unshare --user --map-root-user --pid --fork --mount --mount-proc true")
+
+    # The VM of `b` has the memory of the machine plus the disk.
+    b.succeed("test $(df -m --output=size / | tail -1) -eq 3072")
+    b.succeed("test $(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo) -gt 3584")
   '';
 }

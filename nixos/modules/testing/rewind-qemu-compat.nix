@@ -110,6 +110,16 @@ let
   isNetworkFs = fs: lib.elem fs.fsType networkFsTypes;
   networkFileSystems = lib.filterAttrs (_: isNetworkFs) cfg.fileSystems;
   otherFileSystems = lib.filterAttrs (_: fs: !isNetworkFs fs) cfg.fileSystems;
+
+  # The root file system is in the memory of the VM. When the test sets
+  # `diskSize`, it has this size, and the VM gets this memory in addition
+  # to `memorySize`. Without it, the kernel gives the root file system
+  # half of the memory.
+  rootSize =
+    if options.virtualisation.diskSize.highestPrio < 1500 && lib.isInt cfg.diskSize then
+      cfg.diskSize
+    else
+      null;
 in
 {
   imports = [
@@ -134,6 +144,20 @@ in
           default = 1024;
           description = ''
             The memory that the system needs, in MiB.
+            The VM of the machine has {option}`virtualisation.rewind.memory`.
+          '';
+        };
+        rewind.memory = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = cfg.memorySize + (if rootSize == null then 0 else rootSize);
+          defaultText = lib.literalMD "{option}`virtualisation.memorySize`, plus {option}`virtualisation.diskSize` when the test sets it to a number";
+          readOnly = true;
+          internal = true;
+          description = ''
+            The memory of the VM of the machine, in MiB.
+            Rewind VM has no block devices, thus the root file system is in the memory of the VM.
+            When the test sets {option}`virtualisation.diskSize` to a number, the root file system has that size, and the VM has that memory in addition to {option}`virtualisation.memorySize`.
+            Otherwise the root file system can use half of the memory.
             The default of [{option}`rewind.vm.mem`](#test-opt-rewind.vm.mem) is this value plus 2048, because the build directory is in the memory of the VM too.
           '';
         };
@@ -194,6 +218,13 @@ in
 
   config = {
     system.extraDependencies = cfg.additionalPaths;
+
+    # The kernel gives the root file system (`rootfs`, a tmpfs) half of the
+    # memory. Before the services start, this sets it to the size of the
+    # disk.
+    system.activationScripts.rewindRootSize = lib.mkIf (rootSize != null) ''
+      ${lib.getExe' pkgs.util-linux "mount"} -o remount,size=${toString rootSize}m /
+    '';
 
     # The kernel makes the device when `swtpm` opens `/dev/vtpmx`. The unit
     # starts before `sysinit.target`, so that a unit that reads the device
@@ -263,9 +294,6 @@ in
           "A machine in Rewind VM has no block devices, thus it mounts only the network file systems of `virtualisation.fileSystems`. The system starts without these file systems: ${lib.concatStringsSep ", " (lib.attrNames otherFileSystems)}"
       ++
         lib.optional (cfg.credentials != { })
-          "A machine in Rewind VM does not get the credentials in `virtualisation.credentials`: ${lib.concatStringsSep ", " (lib.attrNames cfg.credentials)}"
-      ++ lib.optional (
-        options.virtualisation.diskSize.highestPrio < 1500
-      ) "A machine in Rewind VM has no disk, thus `virtualisation.diskSize` has no effect.";
+          "A machine in Rewind VM does not get the credentials in `virtualisation.credentials`: ${lib.concatStringsSep ", " (lib.attrNames cfg.credentials)}";
   };
 }
