@@ -20,6 +20,10 @@
 # go into `rewindNodes`, and the hash of the derivation covers each
 # `boot`. Rewind VM records the turns of each node: node 0 in the run,
 # and each peer in `peers/<i>` of the run.
+#
+# With `nodes`, a `latencyNs` number in the first argument gives the
+# latency of the network in nanoseconds. It goes into `rewindLatencyNs`.
+# Without it, `rewind build` uses its default latency.
 {
   lib,
   runtimeShell,
@@ -116,10 +120,12 @@ let
   split = args: {
     machine = machineOf (
       removeAttrs args [
+        "latencyNs"
         "layers"
         "nodes"
       ]
     );
+    latencyNs = args.latencyNs or null;
     layers = args.layers or [ ];
     nodes = args.nodes or [ ];
   };
@@ -165,6 +171,20 @@ let
     lib.optionalAttrs (nodes != [ ]) {
       rewindNodes = builtins.toJSON (lib.imap0 nodeOf nodes);
     };
+
+  # No attribute without a latency, so that the derivation keeps the
+  # hash that it has with the default latency.
+  latencyAttr =
+    nodes: latencyNs:
+    lib.optionalAttrs (latencyNs != null) (
+      assert lib.assertMsg (
+        builtins.isInt latencyNs && latencyNs > 0
+      ) "rewind: latencyNs is a number of nanoseconds above 0";
+      assert lib.assertMsg (nodes != [ ]) "rewind: latencyNs needs nodes";
+      {
+        rewindLatencyNs = toString latencyNs;
+      }
+    );
 
   # No attribute when there are no layers, so that such a derivation keeps
   # the same hash as upstream gives it.
@@ -232,7 +252,7 @@ in
 
     # Inputs
 
-    1\. The machine: `epoch` (required), `seed`, `schedule`, `clock`, `cpu`, `vendor`, `cores`, `mem`, `layers`, and `nodes`.
+    1\. The machine: `epoch` (required), `seed`, `schedule`, `clock`, `cpu`, `vendor`, `cores`, `mem`, `layers`, `nodes`, and `latencyNs`.
 
     2\. The derivation. It must not be a fixed-output derivation.
 
@@ -245,7 +265,12 @@ in
   inRewind =
     args: drv:
     let
-      inherit (split args) machine layers nodes;
+      inherit (split args)
+        machine
+        latencyNs
+        layers
+        nodes
+        ;
 
       # Each store path that `drv` names, in one file. The closure of the
       # file is the closure that the builder of `drv` can read. The systems
@@ -284,5 +309,6 @@ in
       }
       // layersAttr layers
       // nodesAttr nodes
+      // latencyAttr nodes latencyNs
     );
 }
