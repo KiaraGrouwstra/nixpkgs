@@ -15,7 +15,7 @@
   nixseparatedebuginfod2,
 }:
 let
-  rev = "04ab386cd3b3afa9306ad40b320375b6d3ca2028";
+  rev = "88a2fd9bf8c6155bdf687e24b7cc62816d2a3bf6";
 
   src = fetchFromGitHub {
     owner = "KiaraGrouwstra";
@@ -26,7 +26,7 @@ let
     postFetch = ''
       rm -r $out/docs $out/site
     '';
-    hash = "sha256-WhiDTpcfXTczqdWxtfa6aTM0EFcfv2AEnocu+0PVoHw=";
+    hash = "sha256-CAJ/r8V+NmThuDJiU8JHZjlKmtiN1gUuJQ/nOufjOb4=";
   };
 
   kernel = callPackage ./kernel.nix { inherit src; };
@@ -39,17 +39,11 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "rewindvm";
-  version = "0.19.0-unstable-2026-12-06";
+  version = "0.19.0-unstable-2026-12-16";
   inherit src;
 
   # Not yet in rewindvm.
   patches = [
-    # Under `--experimental-preempt`, KVM traps each #DB, so TF that a single
-    # step leaves in a saved RFLAGS does not reach guest user space as SIGTRAP.
-    ./preempt-stray-db.patch
-    # A machine of a cluster that is parked at its horizon runs again when
-    # it takes an interrupt. Before, the cluster could stall.
-    ./parked-interrupt.patch
     # Under `--experimental-preempt`, the overflow is armed from the branch
     # count now, not from the count at the last step. Before, an exit that
     # is not a step could put the overflow past the preemption point.
