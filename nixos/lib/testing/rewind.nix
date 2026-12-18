@@ -282,6 +282,18 @@ in
               The evaluation cannot find the system features of the builder, thus set this option, or the nixpkgs configuration option `rewindvmClock` for all tests.
             '';
           };
+          layers = mkOption {
+            type = types.listOf types.package;
+            default = [ ];
+            example = lib.literalExpression ''
+              [ (hostPkgs.rewindvm.lib.storeLayer "base" [ hostPkgs.stdenv hostPkgs.python3 ]) ]
+            '';
+            description = ''
+              Store layers, made with `rewindvm.lib.storeLayer`, that the VM mounts below the image of the test.
+              Before each run, Rewind VM packs the closure of the test into an image. It does not pack the paths that a layer contains. Thus tests that have most of a closure in common can share one layer, and the builder packs these paths one time.
+              Use few layers with much content: each layer is a disk of the VM.
+            '';
+          };
           mem = mkOption {
             type = types.ints.positive;
             default =

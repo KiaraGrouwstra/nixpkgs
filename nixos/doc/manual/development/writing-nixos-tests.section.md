@@ -259,6 +259,7 @@ Thus a test with the clock `"branches"` builds only on a builder with the system
 The clock of the VM starts at [`rewind.vm.epoch`](#test-opt-rewind.vm.epoch), a fixed time, so that each run gives the same result.
 A certificate that a derivation makes, for example with `openssl req -x509`, is valid from the time of the build. If this time is after `rewind.vm.epoch`, the certificate is not valid yet in the VM, and a TLS connection to it fails.
 To prevent this, set `rewind.vm.epoch` to a time after the build of the certificate, or make the certificate with a fixed start of validity before `rewind.vm.epoch`.
+Before each run, the builder packs the closure of the test into an image. To pack the paths that many tests have in common only one time, put them in a store layer and give it to each test in [`rewind.vm.layers`](#test-opt-rewind.vm.layers).
 The test script can run only in the system of the machine, thus the `driver` and `driverInteractive` attributes of the test stop with an error.
 To run the test, build the test.
 
