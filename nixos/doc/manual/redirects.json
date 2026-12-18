@@ -2464,6 +2464,9 @@
   "test-opt-rewind.vm.epoch": [
     "index.html#test-opt-rewind.vm.epoch"
   ],
+  "test-opt-rewind.vm.layers": [
+    "index.html#test-opt-rewind.vm.layers"
+  ],
   "test-opt-rewind.vm.mem": [
     "index.html#test-opt-rewind.vm.mem"
   ],

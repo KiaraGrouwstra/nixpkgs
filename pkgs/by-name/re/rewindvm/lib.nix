@@ -188,7 +188,8 @@ in
     An image of the closure of `rootPaths`, packed as `rewind` packs the
     image of a run. Give it in `layers` to the builds that share the
     closure: each build then packs only the paths that are not in the
-    layer.
+    layer. A builder packs the layer, and Nix does not get it from a binary
+    cache: the builds need the paths of the closure on the builder too.
 
     # Type
 
@@ -201,6 +202,7 @@ in
     runCommand name
       {
         closure = closureInfo { inherit rootPaths; };
+        allowSubstitutes = false;
       }
       ''
         ${lib.getExe rewindvm} layer --paths-from "$closure/store-paths" "$out"
