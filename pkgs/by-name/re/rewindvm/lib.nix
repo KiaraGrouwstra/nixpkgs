@@ -258,11 +258,13 @@ in
         ]
         ++ (drv.drvAttrs.args or [ ]);
 
-        requiredSystemFeatures = hostFeatures drv ++ [
-          "kvm"
-          "rewind-${machine.vendor}"
-        ]
-        ++ lib.optional (machine.clock == "branches") "rewind-branches";
+        requiredSystemFeatures =
+          hostFeatures drv
+          ++ [
+            "kvm"
+            "rewind-${machine.vendor}"
+          ]
+          ++ lib.optional (machine.clock == "branches") "rewind-branches";
         ${if uidRangeAsked drv then "rewindSandbox" else null} = uidRange;
 
         rewindFlags = "${flagsOf machine} --vendor ${machine.vendor}";
