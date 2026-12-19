@@ -274,6 +274,7 @@ import ./make-test-python.nix (
         pleroma.systemctl("restart pleroma.service")
         pleroma.wait_for_unit("pleroma.service")
         pleroma.succeed("provision-user")
+        client.wait_for_open_port(443, "pleroma.nixos.test")
         client.succeed("send-toot")
       '';
 
