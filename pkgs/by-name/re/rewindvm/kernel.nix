@@ -52,6 +52,7 @@ let
     "rewind-path-lock.patch"
     "rewind-time.patch"
     "rewind-cpus.patch"
+    "rewind-net.patch"
   ];
 in
 stdenv.mkDerivation (finalAttrs: {

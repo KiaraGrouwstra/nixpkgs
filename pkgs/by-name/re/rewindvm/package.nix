@@ -29,23 +29,25 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "rewindvm";
-  version = "0.20.0";
+  version = "0.20.0-unstable-2026-12-18";
 
   __structuredAttrs = true;
 
+  # 0.20.0 with the network of a run with more than one machine, which is
+  # not in a release.
   src = fetchFromGitHub {
-    owner = "fzakaria";
+    owner = "KiaraGrouwstra";
     repo = "rewindvm";
-    tag = "v${finalAttrs.version}";
+    rev = "25eb114a3a4d198e7d9d6bc5f7f5b9b12bd828dd";
     # docs and site quote store paths, which a fixed-output derivation
     # may not reference.
     postFetch = ''
       rm -r $out/docs $out/site
     '';
-    hash = "sha256-KWO3ZCoBejUVRMIy7IlCEsGTM3YrTn/dHzenhNQI2Z8=";
+    hash = "sha256-EguHGlmWhiVhinApKd2tH+P0LIrLmtxr3OSbxt5JD20=";
   };
 
-  cargoHash = "sha256-yUTkNtZk3TiAcgj+weDQRGZvK2VLjn7lh1sFYUy31cQ=";
+  cargoHash = "sha256-myUnEt4O7Ddg1Ifbx5ZUaPhBk/HsU2QyCnXt+RTKIN4=";
 
   # The desktop app in crates/rewind-app is a separate workspace and is
   # not packaged.
@@ -105,6 +107,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   doInstallCheck = true;
   nativeInstallCheckInputs = [ versionCheckHook ];
+  # `rewind --version` gives the release that the revision is based on.
+  preVersionCheck = ''
+    version=${lib.head (lib.splitString "-" finalAttrs.version)}
+  '';
 
   passthru = {
     kernel = callPackage ./kernel.nix {
@@ -137,7 +143,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   meta = {
     description = "Deterministic Linux VMs whose runs can be scrubbed, rewound and forked";
     homepage = "https://rewindvm.dev/";
-    changelog = "https://github.com/fzakaria/rewindvm/releases/tag/v${finalAttrs.version}";
+    changelog = "https://github.com/fzakaria/rewindvm/releases/tag/v0.20.0";
     license = lib.licenses.mit;
     maintainers = with lib.maintainers; [
       fzakaria
