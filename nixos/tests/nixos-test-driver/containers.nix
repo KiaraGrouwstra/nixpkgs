@@ -37,12 +37,21 @@
   };
 
   testScript = /* python */ ''
+    import datetime as dt
+
     c1.start()
     c2.start()
     c12.start()
 
     c1.succeed("echo hello > /hello.txt")
     c1.copy_from_machine("/hello.txt")
+
+    # As in a QEMU machine, a timeout stops the command and gives status 124
+    # and the output so far.
+    status, output = c1.execute("echo begin; sleep 1234", timeout=dt.timedelta(seconds=5))
+    assert status == 124, f"expected status 124, got {status}"
+    assert output == "begin\n", f"unexpected output: {output!r}"
+    c1.fail("pgrep -f 'sleep 123[4]'")
 
     c1.systemctl("start network-online.target")
     c2.systemctl("start network-online.target")
