@@ -198,6 +198,7 @@ in
     ssh-backdoor = runTestOn [ "x86_64-linux" ] ./nixos-test-driver/ssh-backdoor.nix;
     console-log = runTest ./nixos-test-driver/console-log.nix;
     containers = runTest ./nixos-test-driver/containers.nix;
+    containers-ipv6-temp-addresses = runTest ./nixos-test-driver/containers-ipv6-temp-addresses.nix;
     nspawn-interactive = runTest ./nixos-test-driver/nspawn-interactive.nix;
     nspawn-daemon-reexec-dbus = runTest ./nspawn-daemon-reexec-dbus.nix;
     nspawn-restart = runTest ./nixos-test-driver/nspawn-restart.nix;
