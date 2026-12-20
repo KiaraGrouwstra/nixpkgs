@@ -115,6 +115,12 @@ rustPlatform.buildRustPackage (finalAttrs: {
       rewindvmSrc = finalAttrs.src;
     };
 
+    # Functions that run the builder of a derivation in the VM.
+    lib = callPackage ./lib.nix {
+      inherit (finalAttrs) src;
+      rewindvm = finalAttrs.finalPackage;
+    };
+
     tests.replay = callPackage ./test-replay.nix {
       rewindvm = finalAttrs.finalPackage;
     };
