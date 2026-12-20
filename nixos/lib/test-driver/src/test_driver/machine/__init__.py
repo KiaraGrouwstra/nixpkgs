@@ -2027,6 +2027,30 @@ class NspawnMachine(BaseMachine):
                 # Wake on notify, keeping the exit check
                 self._notify_lock.wait(timeout=0.5)
 
+    @staticmethod
+    def _shell_command(command: str, timeout: dt.timedelta | None) -> str:
+        """Build the shell command that `_execute` runs in the container.
+
+        As in `QemuMachine`, `timeout` stops the command, and the status is
+        124. `subprocess.run` does not stop the command: it would raise an
+        exception, and the command would continue in the container.
+
+        >>> print(NspawnMachine._shell_command("echo 'hi'", None))
+        set -eo pipefail; export USER=root HOME=/root DISPLAY=:0.0; source /etc/profile; set -u; echo 'hi'
+        >>> print(NspawnMachine._shell_command("true", dt.timedelta(seconds=10)))
+        set -eo pipefail; export USER=root HOME=/root DISPLAY=:0.0; source /etc/profile; set -u; timeout 10.0 bash -c 'set -euo pipefail; true'
+        """
+        if timeout is not None:
+            command = (
+                f"timeout {timeout.total_seconds()} "
+                f"bash -c {shlex.quote(f'set -euo pipefail; {command}')}"
+            )
+        return (
+            "set -eo pipefail; "
+            "export USER=root HOME=/root DISPLAY=:0.0; "
+            f"source /etc/profile; set -u; {command}"
+        )
+
     def _execute(
         self,
         command: str,
@@ -2046,11 +2070,7 @@ class NspawnMachine(BaseMachine):
         # NOTE If the test calls switch-to-configuration (with a differently configured specialization)
         # this will use the /etc/profile of the new specialisation while `QemuMachine` nodes
         # will continue to use the original /etc/profile.
-        command = (
-            "set -eo pipefail; "
-            "export USER=root HOME=/root DISPLAY=:0.0; "
-            f"source /etc/profile; set -u; {command}"
-        )
+        command = self._shell_command(command, timeout)
 
         cp = subprocess.run(
             [
@@ -2068,7 +2088,6 @@ class NspawnMachine(BaseMachine):
                 command,
             ],
             env={},
-            timeout=timeout.total_seconds() if timeout is not None else None,
             stdout=subprocess.PIPE,
             text=True,
         )
