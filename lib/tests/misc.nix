@@ -5454,4 +5454,72 @@ runTests {
       ))
     ];
   };
+
+  testTypeMergeAddCheckSelf = {
+    expr =
+      let
+        accepts = type: (lib.types.mergeTypes type type).check;
+      in
+      {
+        port = map (accepts lib.types.port) [
+          80
+          99999
+        ];
+        nonEmptyListOf = map (accepts (lib.types.nonEmptyListOf lib.types.str)) [
+          [ "a" ]
+          [ ]
+        ];
+        passwdEntry = map (accepts (lib.types.passwdEntry lib.types.str)) [
+          "a"
+          "a:b"
+        ];
+      };
+    expected = {
+      port = [
+        true
+        false
+      ];
+      nonEmptyListOf = [
+        true
+        false
+      ];
+      passwdEntry = [
+        true
+        false
+      ];
+    };
+  };
+
+  testTypeMergeAddCheckDifferent = {
+    expr =
+      let
+        inherit (lib.types) int ints port;
+        # The result must not depend on the order of the declarations.
+        accepts =
+          a: b: value:
+          map (type: type.check value) [
+            (lib.types.mergeTypes a b)
+            (lib.types.mergeTypes b a)
+          ];
+      in
+      {
+        portInt = accepts port int 99999;
+        u8Port = accepts ints.u8 port 300;
+        neither = accepts ints.u8 port 99999;
+      };
+    expected = {
+      portInt = [
+        true
+        true
+      ];
+      u8Port = [
+        true
+        true
+      ];
+      neither = [
+        false
+        false
+      ];
+    };
+  };
 }

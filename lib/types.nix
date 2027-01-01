@@ -2681,6 +2681,29 @@ rec {
   */
   addCheck =
     elemType: check:
+    let
+      checks = elemType.functor.checks or [ ] ++ [ check ];
+      # The type merge of the type below all added checks.
+      baseTypeMerge = elemType.functor.baseTypeMerge or elemType.typeMerge;
+    in
+    addCheckOnce elemType check
+    // {
+      functor = elemType.functor // {
+        inherit checks baseTypeMerge;
+      };
+      # The merged type accepts a value if one of the two types accepts it.
+      typeMerge =
+        f':
+        let
+          merged = baseTypeMerge f';
+        in
+        if merged == null || !(f' ? checks) then
+          merged
+        else
+          addCheck merged (x: all (c: c x) checks || all (c: c x) f'.checks);
+    };
+  addCheckOnce =
+    elemType: check:
     if elemType.merge ? v2 then
       elemType
       // {
