@@ -375,6 +375,12 @@ rec {
     }:
     {
       _type = "option-type";
+      typeMerge =
+        f':
+        let
+          merged = typeMerge f';
+        in
+        if merged == null || !(f' ? checks) then merged else foldl' addCheck merged f'.checks;
       inherit
         name
         check
@@ -383,7 +389,6 @@ rec {
         getSubOptions
         getSubModules
         substSubModules
-        typeMerge
         deprecationMessage
         nestedTypes
         descriptionClass
@@ -2680,6 +2685,20 @@ rec {
     :::
   */
   addCheck =
+    elemType: check:
+    addCheckOnce elemType check
+    // {
+      functor = elemType.functor // {
+        checks = elemType.functor.checks or [ ] ++ [ check ];
+      };
+      typeMerge =
+        f':
+        let
+          merged = elemType.typeMerge f';
+        in
+        if merged == null then null else addCheck merged check;
+    };
+  addCheckOnce =
     elemType: check:
     if elemType.merge ? v2 then
       elemType
